@@ -15,7 +15,7 @@
 # Exit codes: 0 ok (plan: no changes or changes shown), 1 failure, 2 usage.
 set -Eeuo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
-# shellcheck source=../common.sh
+# shellcheck source=ops/scripts/common.sh
 . "$HERE/../common.sh"
 need aws
 

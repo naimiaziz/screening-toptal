@@ -7,11 +7,11 @@
 region: eu-north-1        # AWS_REGION / -var region overrides it
 dr_region: ""             # empty = primary region
 enable_dr_copy: false     # this account is limited to one region
-repository: toptal/conduit-delivery
+repository: naimiaziz/screening-toptal  # used only for the Repository tag
 
 domain_name: ""
 route53_zone_id: ""
-alert_email: ""
+alert_email: "naimi.medazize@gmail.com"
 
 # network
 vpc_cidr: 10.20.0.0/16
@@ -26,7 +26,7 @@ api_memory: 1024          # MiB
 api_min_tasks: 2
 api_max_tasks: 3
 use_fargate_spot: false
-cpu_architecture: X86_64  # must match IMAGE_PLATFORM of build-images.sh
+cpu_architecture: ARM64  # must match IMAGE_PLATFORM of build-images.sh
 enable_exec: false
 container_insights: false
 
