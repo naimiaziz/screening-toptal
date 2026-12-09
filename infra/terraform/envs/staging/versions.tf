@@ -42,10 +42,11 @@ provider "aws" {
   }
 }
 
-# Second region for backup copies and dump replicas.
+# Second region for backup copies and dump replicas. Falls back to the primary region
+# when dr_region is empty, so a single-region account needs no extra setting.
 provider "aws" {
   alias  = "dr"
-  region = var.dr_region
+  region = var.dr_region != "" ? var.dr_region : var.region
   default_tags {
     tags = local.default_tags
   }

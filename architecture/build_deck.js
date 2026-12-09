@@ -122,7 +122,7 @@ const mono = 'Courier New';
     [fa.FaTachometerAlt, C.accent5, 'Performance regressions', 'k6 load test compared with a rolling baseline, proven by a self-test'],
     [fa.FaDatabase, C.accent4, 'Backups at least daily', 'PITR, daily AWS Backup, daily pg_dump, weekly automated restore'],
     [fa.FaStream, C.accent5, 'Logs for every tier', 'CloudWatch Logs, not on hosts; one command to tail any tier'],
-    [fa.FaCloud, C.accent1, 'One major cloud', 'AWS, in a single region with a second region for backup copies'],
+    [fa.FaCloud, C.accent1, 'One major cloud', 'AWS, one region chosen by a single variable (eu-north-1 here); optional second region for backup copies'],
     [fa.FaChartLine, C.accent5, 'Historical metrics', 'Per-route latency, RDS, edge and deploy history; dashboard and alarms'],
   ];
   const cw = (W - 2 * M - 0.3) / 2;
@@ -151,7 +151,7 @@ const mono = 'Courier New';
     'This is the whole system on one page; the next slides zoom in. ' +
       'Left to right: users reach CloudFront with the WAF attached. Static files come from a private S3 bucket; API calls are forwarded to the load balancer, which only accepts traffic from CloudFront and only with a secret header. ' +
       'Inside the VPC there are three tiers: a public layer with the load balancer and NAT, a private application layer with an Auto Scaling group of identical nodes plus one operations node, and an isolated data layer with PostgreSQL Multi-AZ that has no route to the internet at all. ' +
-      'On the right are the regional services: CloudWatch for logs and metrics, Secrets Manager and KMS, Systems Manager instead of SSH, and the backup layers with a copy in a second region. Bottom left is the delivery plane that I will cover next. ' +
+      'On the right are the regional services: CloudWatch for logs and metrics, Secrets Manager and KMS, Systems Manager instead of SSH, and the backup layers, which can also be copied to a second region. This account is limited to eu-north-1, so the copies are switched off and every backup stays in that region. Bottom left is the delivery plane that I will cover next. ' +
       'The full-resolution PNG and SVG are in the repository if anyone wants to zoom in.'
   );
 
@@ -392,7 +392,7 @@ const mono = 'Courier New';
     [
       [bh('Layer'), bh('Frequency'), bh('Kept')],
       ['RDS point-in-time', 'continuous', '35 days'],
-      ['AWS Backup (+ DR region copy)', 'daily, monthly', '35 days, 1 year'],
+      ['AWS Backup (+ optional DR copy)', 'daily, monthly', '35 days, 1 year'],
       ['pg_dump to versioned S3 (replicated)', 'daily', 'lifecycle rule'],
       [{ text: 'Restore into a scratch DB', options: { bold: true, color: C.accent5 } }, { text: 'weekly', options: { bold: true, color: C.accent5 } }, { text: 'alarm if it stops', options: { bold: true, color: C.accent5 } }],
     ],
@@ -415,7 +415,7 @@ const mono = 'Courier New';
   card(s, 'dr caveat card', 7.5, 5.3, W - M - 7.5, 1.35, C.background2);
   text(s, 'dr caveat', 'Region loss: the rebuild is documented but not yet rehearsed (see runbook).', { x: 7.75, y: 5.35, w: W - M - 8.0, h: 1.25, fontSize: 14, color: C.accent6, bold: true, valign: 'middle' });
   s.addNotes(
-    'Backups are layered because they fail for different reasons. RDS point-in-time recovery for bad migrations and accidental deletes, to any second in 35 days. AWS Backup for an independent, vault-locked copy that is also copied to a second region. A daily logical dump to a versioned, KMS-encrypted S3 bucket, replicated cross-region, which is portable across PostgreSQL versions. ' +
+    'Backups are layered because they fail for different reasons. RDS point-in-time recovery for bad migrations and accidental deletes, to any second in 35 days. AWS Backup for an independent, vault-locked copy that can also be copied to a second region. A daily logical dump to a versioned, KMS-encrypted S3 bucket, optionally replicated cross-region, which is portable across PostgreSQL versions. The demo account only allows eu-north-1, so cross-region copies are off there; that is one variable, enable_dr_copy, on a normal account. ' +
       'Nothing else is mutable: the machine images, release artifacts and the single page app are all rebuilt from git. ' +
       'The part I would stress is the weekly restore proof: the latest dump is restored into a scratch database on the live instance, checked, and dropped. The metric and alarms treat missing data as failure, so if the job silently stops you still hear about it. ' +
       'The table on the right is the recovery objectives per scenario. Be upfront: the region-loss rebuild is a documented manual procedure with known gaps, such as copying the machine image into the DR region, and I have not rehearsed it.'
@@ -507,7 +507,7 @@ const mono = 'Courier New';
   card(s, 'cost staging card', 8.8, 5.25, W - M - 8.8, 1.4, C.text2);
   text(s, 'cost staging text', 'Staging: about 150 to 190 USD a month, less when stopped.', { x: 9.05, y: 5.3, w: W - M - 9.3, h: 1.3, fontSize: 16, bold: true, color: C.background1, valign: 'middle' });
   s.addNotes(
-    'These are order-of-magnitude list-price estimates for eu-west-1 from my memory of AWS pricing, not a quote; check them in the AWS Pricing Calculator. ' +
+    'These are order-of-magnitude list-price estimates for an EU region, prepared for eu-west-1 and similar in eu-north-1, from my memory of AWS pricing, not a quote; check them in the AWS Pricing Calculator. ' +
       'Production lands around nine hundred to a thousand and fifty dollars a month. Compute, the database and the network, meaning NAT gateways and the optional interface endpoints, are about three quarters of it. ' +
       'The interface endpoints are a security versus cost trade-off: they keep management traffic off the internet but cost roughly 170 dollars. It is one variable to turn off. Staging is about a sixth of production and can be stopped overnight.'
   );
@@ -558,7 +558,7 @@ const mono = 'Courier New';
     'Region-loss rebuild rehearsal',
   ], { fontSize: 18, paraSpaceAfter: 12 }), { x: M + half + 0.65, y: 2.55, w: half - 0.5, h: 3.3 });
   card(s, 'next card', M, 6.2, W - 2 * M, 0.65, C.text2);
-  text(s, 'next text', 'Next: run end to end in an account, copy images to the DR region, RDS Proxy, canary stage, pin actions by SHA', { x: M + 0.3, y: 6.2, w: W - 2 * M - 0.6, h: 0.65, fontSize: 14, bold: true, color: C.background1, valign: 'middle' });
+  text(s, 'next text', 'Next: run end to end in an account, turn on DR copies on an unrestricted account, RDS Proxy, canary stage, pin actions by SHA', { x: M + 0.3, y: 6.2, w: W - 2 * M - 0.6, h: 0.65, fontSize: 14, bold: true, color: C.background1, valign: 'middle' });
   s.addNotes(
     'I want to be exact about what has been executed. I did not have an AWS account while building this. Everything that can be checked without one has been: Terraform validates for the bootstrap stack and both environments against the real provider schema, tflint is clean, Ansible lint, shellcheck and the workflow linter are clean, the builds and unit tests pass, and the performance gate was run end to end against a mock API. ' +
       'What has not run: an actual apply, the image bake, a live deployment, rollback or restore, and the Hurl and Playwright suites against a live backend, because the Prisma engine download was blocked in my sandbox. The CI job that exercises the release artifact against Postgres is written to catch that on the first pull request. ' +

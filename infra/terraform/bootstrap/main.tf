@@ -19,7 +19,7 @@ locals {
   partition  = data.aws_partition.current.partition
   repo       = var.github_repo
   oidc_arn   = var.create_oidc_provider ? aws_iam_openid_connect_provider.github[0].arn : data.aws_iam_openid_connect_provider.github[0].arn
-  regions    = distinct([local.region, "us-east-1", var.dr_region])
+  regions    = compact(distinct([local.region, "us-east-1", var.dr_region]))
 }
 
 # ---------------------------------------------------------------------------

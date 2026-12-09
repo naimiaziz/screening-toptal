@@ -177,7 +177,7 @@ def architecture() -> None:
     s.box(1350, 626, 300, 72, "RDS automated backups + PITR", ["35 days, restore to any second"], "data", title_size=13, sub_size=11)
     s.box(1350, 710, 300, 72, "AWS Backup vault", ["daily 35 d + monthly 365 d, vault lock"], "data", title_size=13, sub_size=11)
     s.box(1350, 794, 300, 72, "S3 logical dumps (pg_dump)", ["daily from the ops node, SSE-KMS,", "versioned; weekly restore test"], "data", title_size=13, sub_size=11)
-    s.box(1350, 878, 300, 56, "DR region: vault copy + S3 replica", [], "dr", title_size=12.5)
+    s.box(1350, 878, 300, 56, "DR region (optional): vault copy + S3 replica", [], "dr", title_size=12.5)
     s.arrow([(1240, 742), (1350, 662)], None, color="#1565C0", marker="arrB")
     s.arrow([(1240, 770), (1350, 746)], None, color="#1565C0", marker="arrB")
 

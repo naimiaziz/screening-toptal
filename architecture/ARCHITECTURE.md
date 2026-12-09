@@ -61,7 +61,7 @@ infra/terraform/modules/    foundation  KMS CMK, log groups, SNS topic, ALB log 
                             compute     ALB, launch templates, ASGs, scaling policies, IAM, deploy-guard alarms
                             edge        CloudFront, WAF, SPA bucket, certificates, DNS
                             monitoring  metric filters, alarms, dashboard, Logs Insights queries
-                            backup      AWS Backup vaults + plans, dumps bucket, cross-region replication
+                            backup      AWS Backup vaults + plans, dumps bucket, optional cross-region copies
                             platform    composes the above (staging and production differ only in variables)
 infra/packer + infra/ansible  one AMI per commit
 ```
@@ -191,8 +191,8 @@ so an outage of AWS monitoring itself is still noticed.
 | Layer | What | Frequency | Retention | Purpose |
 |---|---|---|---|---|
 | RDS automated backups + PITR | whole instance, transaction logs | continuous | 35 days | oops, bad migration: restore to any second |
-| AWS Backup | RDS snapshots in a KMS vault, copied to a vault in a second region | daily + monthly | 35 days / 365 days; vault lock in production | independent of the RDS lifecycle; cross-region copy |
-| Logical dump | `pg_dump` (custom format) to a versioned SSE-KMS S3 bucket, replicated cross-region | daily 01:30 UTC | lifecycle policy | portable across PostgreSQL versions; restorable anywhere |
+| AWS Backup | RDS snapshots in a KMS vault, copied to a vault in a second region when `enable_dr_copy` is on | daily + monthly | 35 days / 365 days; vault lock in production | independent of the RDS lifecycle; optional cross-region copy |
+| Logical dump | `pg_dump` (custom format) to a versioned SSE-KMS S3 bucket, replicated cross-region when `enable_dr_copy` is on | daily 01:30 UTC | lifecycle policy | portable across PostgreSQL versions; restorable anywhere |
 | **Restore proof** | latest dump restored into a scratch database, sanity-checked, dropped | weekly | n/a | a backup that is not restored is a hope |
 | Everything else | AMIs, release artifacts and the SPA are rebuilt from git; logs have their own retention | n/a | n/a | no other mutable storage exists |
 
@@ -202,7 +202,16 @@ so an outage of AWS monitoring itself is still noticed.
 | AZ lost | two AZs keep serving; RDS fails over | 0 | 1 to 2 min for the database |
 | Bad release | alarms during the refresh trigger rollback; or `rollback.yml` | 0 | minutes |
 | Bad migration / data deletion | none: a human decides | seconds (PITR) | restore time, about 30 min plus swap |
-| Region lost | none: a documented drill | up to 24 h (daily dump / AWS Backup copy) | hours: bake or copy the AMI into the DR region, `deploy.sh` with first-deploy, restore the replicated dump |
+| Region lost | none: a documented drill (needs `enable_dr_copy`) | up to 24 h with copies on (daily dump / AWS Backup copy); not covered with copies off | hours: bake or copy the AMI into the DR region, `deploy.sh` with first-deploy, restore the replicated dump |
+
+**Region choice.** Nothing in the code is tied to one region: the `AWS_REGION` repository
+variable is the single switch (workflows, `deploy.sh`, Packer and the Terraform backend all read
+it), and only the edge pieces CloudFront requires stay in `us-east-1`. The demo account is an AWS
+Free plan account that may only use regional services in its home region, `eu-north-1`, so it
+runs with `enable_dr_copy = false`: every backup layer above stays in `eu-north-1`, and losing
+the whole region is an accepted risk for this deployment. On an unrestricted account, setting
+`enable_dr_copy = true` and a `dr_region` turns the cross-region copies back on without other
+changes.
 
 The DR rebuild is a documented, manual procedure that has not been rehearsed yet (see
 `RUNBOOK.md`, "Disaster recovery drill", which lists the known gaps). Making it faster (AMI copy to the DR region in the pipeline, a pilot-light
@@ -256,7 +265,8 @@ and tags (a stronger isolation is one account per environment).
 
 ## 9. Cost (order of magnitude)
 
-Rough monthly list-price estimates for eu-west-1, as I recall AWS pricing, not a quote; verify
+Rough monthly list-price estimates for an EU region (prepared for eu-west-1; eu-north-1, used
+by the demo account, is similar or slightly cheaper), as I recall AWS pricing, not a quote; verify
 with the AWS Pricing Calculator before committing.
 
 | Item | Production | Staging |
@@ -292,7 +302,7 @@ traffic), use a single NAT, Savings Plans on the steady 3-node base, stop stagin
 
 1. Run the pipeline end to end in a real account (see "Verification status" in the README) and commit
    `.terraform.lock.hcl`.
-2. Copy AMIs to the DR region in the build job and rehearse the DR drill quarterly.
+2. On an account that allows a second region: turn on `enable_dr_copy`, copy AMIs to the DR region in the build job and rehearse the DR drill quarterly.
 3. RDS Proxy; a read replica behind a read-only connection string.
 4. Canary stage (weighted target groups) between staging and full production.
 5. Fix the legacy lint findings in the vendored backend and turn those rules back into errors.

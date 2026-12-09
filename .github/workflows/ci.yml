@@ -229,13 +229,18 @@ jobs:
       - name: Plan against the current release (no AMI change)
         id: plan
         working-directory: infra/terraform/envs/${{ matrix.environment }}
+        env:
+          AWS_DR_REGION: ${{ vars.AWS_DR_REGION }}
         run: |
           account="$(aws sts get-caller-identity --query Account --output text)"
           current_ami="$(aws ssm get-parameter --name /conduit/${{ matrix.environment }}/release/ami --query Parameter.Value --output text 2>/dev/null || echo ami-00000000000000000)"
           current_sha="$(aws ssm get-parameter --name /conduit/${{ matrix.environment }}/release/current --query Parameter.Value --output text 2>/dev/null || echo none)"
-          tofu init -input=false -backend-config="bucket=conduit-tfstate-$account" -backend-config=backend.hcl >/dev/null
+          tofu init -input=false -backend-config="bucket=conduit-tfstate-$account" -backend-config=backend.hcl \
+            -backend-config="region=$AWS_REGION" >/dev/null
+          region_args=(-var "region=$AWS_REGION")
+          [ -n "$AWS_DR_REGION" ] && region_args+=(-var "dr_region=$AWS_DR_REGION")
           set -o pipefail
-          tofu plan -input=false -lock=false -no-color -detailed-exitcode \
+          tofu plan -input=false -lock=false -no-color -detailed-exitcode "${region_args[@]}" \
             -var "ami_id=$current_ami" -var "release_sha=$current_sha" -var "artifacts_bucket=conduit-artifacts-$account" \
             | tee plan.txt || rc=$?
           # exit code 2 = changes present (expected on infra PRs), 1 = error

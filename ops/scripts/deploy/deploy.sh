@@ -61,7 +61,12 @@ prev_sha="$(ssm_value "$ssm_prefix/current")"
 prev_ami="$(ssm_value "$ssm_prefix/ami")"
 log "deploying $sha (ami $new_ami) to $env; currently running: ${prev_sha:-<nothing>} (ami ${prev_ami:-none})"
 
-tf_apply_args=(-input=false -var "ami_id=$new_ami" -var "release_sha=$sha" -var "artifacts_bucket=$(artifacts_bucket)")
+# Region inputs come from AWS_REGION (common.sh) so one setting moves the whole stack;
+# AWS_DR_REGION is optional and only matters when enable_dr_copy is true.
+region_args=(-var "region=$AWS_REGION")
+[ -n "${AWS_DR_REGION:-}" ] && region_args+=(-var "dr_region=$AWS_DR_REGION")
+
+tf_apply_args=("${region_args[@]}" -input=false -var "ami_id=$new_ami" -var "release_sha=$sha" -var "artifacts_bucket=$(artifacts_bucket)")
 [ -n "${TF_EXTRA_VAR_FILE:-}" ] && tf_apply_args+=(-var-file "$TF_EXTRA_VAR_FILE")
 
 tf() { (cd "$TF_DIR" && "$TF" "$@"); }
@@ -69,14 +74,15 @@ tf() { (cd "$TF_DIR" && "$TF" "$@"); }
 apply_release() { # ami sha [extra -var args...]
   local ami="$1" rel="$2"
   shift 2
-  local args=(-input=false -auto-approve -var "ami_id=$ami" -var "release_sha=$rel" -var "artifacts_bucket=$(artifacts_bucket)")
+  local args=("${region_args[@]}" -input=false -auto-approve -var "ami_id=$ami" -var "release_sha=$rel" -var "artifacts_bucket=$(artifacts_bucket)")
   [ -n "${TF_EXTRA_VAR_FILE:-}" ] && args+=(-var-file "$TF_EXTRA_VAR_FILE")
   tf apply "${args[@]}" "$@"
 }
 
 # ------------------------------------------------------------------ 2. init
 log "initialising backend"
-tf init -input=false -reconfigure -backend-config="bucket=$(state_bucket)" -backend-config=backend.hcl >/dev/null
+tf init -input=false -reconfigure -backend-config="bucket=$(state_bucket)" -backend-config=backend.hcl \
+  -backend-config="region=$AWS_REGION" >/dev/null
 
 if [ "$plan_only" = 1 ]; then
   tf plan "${tf_apply_args[@]}"

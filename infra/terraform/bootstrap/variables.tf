@@ -1,13 +1,13 @@
 variable "region" {
-  description = "Primary AWS region."
+  description = "Primary AWS region. Must equal the AWS_REGION GitHub variable: the state bucket and pipeline roles are scoped to it."
   type        = string
   default     = "eu-north-1"
 }
 
 variable "dr_region" {
-  description = "Second region used for backup copies (must match envs/*/terraform.tfvars)."
+  description = "Second region the deploy roles may use for backup copies (must match dr_region in envs/*). Empty: primary region only."
   type        = string
-  default     = "eu-north-1"
+  default     = ""
 }
 
 variable "github_repo" {

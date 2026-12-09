@@ -4,12 +4,14 @@ variable "environment" {
 }
 
 variable "region" {
-  type = string
+  description = "Primary AWS region. The pipeline and ops/scripts/deploy/deploy.sh pass it from AWS_REGION, overriding terraform.tfvars."
+  type        = string
 }
 
 variable "dr_region" {
-  description = "Second region for backup copies. Only used when enable_dr_copy is true."
+  description = "Second region for backup copies. Only used when enable_dr_copy is true; empty means the primary region."
   type        = string
+  default     = ""
 }
 
 variable "enable_dr_copy" {

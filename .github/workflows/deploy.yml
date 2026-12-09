@@ -33,7 +33,10 @@ env:
   NODE_VERSION: '22'
   HURL_VERSION: '6.1.1'
   TOFU_VERSION: '1.10.6'
+  # Single switch for the region: set the AWS_REGION repository variable (must match the
+  # region the bootstrap stack was applied in). AWS_DR_REGION is optional, see RUNBOOK.md.
   AWS_REGION: ${{ vars.AWS_REGION || 'eu-north-1' }}
+  AWS_DR_REGION: ${{ vars.AWS_DR_REGION }}
 
 jobs:
   # ===================================================================== build

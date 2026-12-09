@@ -2,7 +2,7 @@
 
 Commands are run from the repository root with AWS credentials for the right account
 (`aws sso login` or a role assumed through your identity provider). `<env>` is `staging` or
-`production`. Region defaults to `eu-west-1` (`AWS_REGION` overrides).
+`production`. Region defaults to `eu-north-1` (`AWS_REGION` overrides; see "Changing region" in 1.3).
 
 Required tools: AWS CLI v2, OpenTofu >= 1.9 (or Terraform), `jq`, `curl`; Packer and Ansible only
 if you bake images by hand (the pipeline does it).
@@ -16,7 +16,7 @@ if you bake images by hand (the pipeline does it).
 ```bash
 cd infra/terraform/bootstrap
 tofu init
-tofu apply -var github_repo=<owner>/<repo>     # add -var create_oidc_provider=false if the account has one
+tofu apply -var github_repo=<owner>/<repo> -var region=<region>   # add -var create_oidc_provider=false if the account has one
 tofu output
 ```
 
@@ -43,7 +43,8 @@ Repository **variables** (Settings, Secrets and variables, Actions, Variables):
 
 | Variable | Value |
 |---|---|
-| `AWS_REGION` | `eu-west-1` (optional, this is the default) |
+| `AWS_REGION` | the region the bootstrap was applied in (optional; default `eu-north-1`) |
+| `AWS_DR_REGION` | optional second region for backup copies; only used with `enable_dr_copy = true` |
 | `AWS_ROLE_PLAN` / `AWS_ROLE_BUILD` / `AWS_ROLE_STAGING` / `AWS_ROLE_PRODUCTION` | `role_arns` output of the bootstrap |
 | `PACKER_SUBNET_ID` | `packer_subnet_id` output of the bootstrap |
 | `PRODUCTION_URL` | public URL, enables the 15-minute synthetic probe |
@@ -54,6 +55,22 @@ No secrets are needed: AWS access is keyless (OIDC).
 **Environments** (Settings, Environments): create `staging` and `production`; on `production`
 add **required reviewers** (this is the manual approval gate) and restrict deployment to the
 `main` branch.
+
+**Changing region.** The region is one setting: the `AWS_REGION` variable. The workflows and
+`deploy.sh` pass it to Terraform as `-var region=...` and as the state-backend region, and
+Packer bakes the AMI there. The bootstrap must be applied in the same region (its state bucket
+and the regions the deploy roles may use are scoped to it), so a move to another region means:
+re-apply the bootstrap with `-var region=<new>`, update `AWS_REGION`, and update `region` in
+`envs/*/terraform.tfvars` and `backend.hcl` for manual runs. CloudFront, its certificate, WAF and
+CloudFront logs always live in `us-east-1`, whatever the primary region is.
+
+**Single-region accounts.** Some accounts (for example AWS Free plan accounts) can only use
+regional services in their home region. Keep `enable_dr_copy = false` (the current setting):
+backups then stay in the primary region (RDS point-in-time recovery, AWS Backup daily and
+monthly, versioned `pg_dump` bucket, weekly restore test), and no second-region resources are
+created. To copy backups to a second region, set `enable_dr_copy = true` and `dr_region` (or
+`AWS_DR_REGION`), and re-apply the bootstrap with `-var dr_region=<region>` so the deploy roles
+may use it.
 
 **Branch protection** on `main`: require the `CI` workflow's jobs, require reviews, no force push.
 
@@ -197,18 +214,22 @@ that instance) as above. The damaged instance is kept for forensics until you de
 
 ### Disaster recovery drill (region lost; practise quarterly)
 
-> **Status: a documented procedure, not an automated or yet-rehearsed one.** The data is
-> protected cross-region (AWS Backup copy, replicated dump bucket) but the *rebuild* is manual.
+> **Requires `enable_dr_copy = true`.** With the current single-region setting there is no copy
+> outside the primary region, so this drill does not apply; the regional-loss risk is accepted
+> (see `architecture/ARCHITECTURE.md`, section 7).
+>
+> **Status: a documented procedure, not an automated or yet-rehearsed one.** With copies on, the
+> data is protected cross-region (AWS Backup copy, replicated dump bucket) but the *rebuild* is manual.
 > Known prerequisites that are not automated: the AMI must exist in the DR region (copy it, or
 > add `ami_regions` to the Packer template), and the Terraform state and artifact buckets live
 > in the primary region, so a regional loss means applying with a fresh state in the DR region.
 > Expect the first drill to find more; fix them and update this section.
 
-Assumes `eu-central-1` as DR region (`dr_region`), which holds the replicated dump bucket and a
-copy of the AWS Backup recovery points.
+`<dr-region>` is the value of `dr_region` / `AWS_DR_REGION`, which holds the replicated dump
+bucket and a copy of the AWS Backup recovery points.
 
-1. Bake the AMI in the DR region (run the Packer step with `region=eu-central-1`) or copy the AMI.
-2. Apply `envs/production` with `region=eu-central-1` and `first_deploy=true` (local state or a
+1. Bake the AMI in the DR region (run the Packer step with `region=<dr-region>`) or copy the AMI.
+2. Apply `envs/production` with `region=<dr-region>` and `first_deploy=true` (local state or a
    state bucket in the DR region) to get VPC, empty RDS, ops node.
 3. Restore the newest dump from the DR bucket (`conduit-db-restore --from s3://<dr-bucket>/<key>`),
    or restore the AWS Backup recovery point into the new instance.
