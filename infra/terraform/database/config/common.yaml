@@ -1,0 +1,18 @@
+# Settings of this layer only. The workspace picks the override file (shallow merge, it wins):
+#   staging -> staging.yml, production -> prod.yml
+db_instance_class: db.t4g.micro
+db_multi_az: false
+db_allocated_storage_gb: 20
+db_max_allocated_storage_gb: 50
+db_backup_retention_days: 7
+db_performance_insights_retention_days: 7
+log_retention_days: 30
+
+# AWS Backup + pg_dump bucket
+backup_daily_retention_days: 7
+backup_monthly_retention_days: 90
+backup_vault_lock: false
+dr_region: ""             # empty = primary region (AWS_DR_REGION / -var dr_region overrides)
+enable_dr_copy: false     # this account is limited to one region
+
+ephemeral: false          # true: no final snapshot / deletion protection

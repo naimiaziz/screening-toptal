@@ -1,10 +1,10 @@
 name: Infrastructure
 
 # Manual control of an environment's infrastructure, without a code change:
-#   plan     preview the platform stack
+#   plan     preview the six platform layers (foundation ... operations)
 #   apply    create/update the platform; with `release` set, also deploy that commit
 #            (backend + frontend), i.e. bring a destroyed environment fully back
-#   destroy  remove the service + platform stacks (bootstrap, ECR images and state kept)
+#   destroy  remove service, then the layers in reverse order (bootstrap, ECR images and state kept)
 #
 # Shares the deploy-<env> concurrency group with deploy.yml, so it never overlaps a deployment.
 on:
@@ -23,7 +23,7 @@ on:
         options: [plan, apply, destroy]
         default: plan
       release:
-        description: 'apply only: commit sha to deploy afterwards (images must already be in ECR). Empty = infrastructure only'
+        description: 'apply only: commit sha (short or full) to deploy afterwards; images must already be in ECR. Empty = infrastructure only'
         required: false
         type: string
       confirm:
@@ -94,5 +94,5 @@ jobs:
       - name: Summary
         if: success() && inputs.action == 'apply'
         run: |
-          url="$(tofu -chdir=infra/terraform/platform output -raw site_url 2>/dev/null || true)"
+          url="$(tofu -chdir=infra/terraform/entrypoint output -raw site_url 2>/dev/null || true)"
           echo "Site: $url" >> "$GITHUB_STEP_SUMMARY"

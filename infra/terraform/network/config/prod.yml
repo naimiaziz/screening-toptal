@@ -1,0 +1,5 @@
+vpc_cidr: 10.10.0.0/16
+az_count: 3
+single_nat_gateway: false # one NAT per AZ
+enable_interface_endpoints: true
+log_retention_days: 90

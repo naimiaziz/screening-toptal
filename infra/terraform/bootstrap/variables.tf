@@ -5,7 +5,7 @@ variable "region" {
 }
 
 variable "dr_region" {
-  description = "Second region the deploy roles may use for backup copies (must match dr_region in config/*.yaml). Empty: primary region only."
+  description = "Second region the deploy roles may use for backup copies (must match dr_region in database/config/*.yaml). Empty: primary region only."
   type        = string
   default     = ""
 }
@@ -13,6 +13,18 @@ variable "dr_region" {
 variable "github_repo" {
   description = "GitHub repository allowed to assume the pipeline roles, as owner/name."
   type        = string
+}
+
+variable "github_owner_id" {
+  description = "Numeric GitHub id of the repository owner. GitHub's OIDC subject now embeds it (repo:owner@<id>/name@<id>:...), which also stops a re-registered owner/repo name from matching. Find it with: curl -s https://api.github.com/users/<owner> | jq .id"
+  type        = string
+  default     = ""
+}
+
+variable "github_repo_id" {
+  description = "Numeric GitHub id of the repository (curl -s https://api.github.com/repos/<owner>/<name> | jq .id)."
+  type        = string
+  default     = ""
 }
 
 variable "default_branch" {

@@ -23,6 +23,11 @@ updates:
   - package-ecosystem: terraform
     directories:
       - '/infra/terraform/bootstrap'
-      - '/infra/terraform/platform'
+      - '/infra/terraform/foundation'
+      - '/infra/terraform/network'
+      - '/infra/terraform/database'
+      - '/infra/terraform/cluster'
+      - '/infra/terraform/entrypoint'
+      - '/infra/terraform/operations'
       - '/infra/terraform/service'
     schedule: { interval: weekly }

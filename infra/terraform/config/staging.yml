@@ -1,9 +1,0 @@
-# STAGING: small, disposable. Overrides common.yaml.
-vpc_cidr: 10.20.0.0/16
-enable_exec: true         # shell into a task for debugging (audited)
-
-# the load test and e2e suite all come from one CI IP
-waf_rate_limit_per_5min: 200000
-waf_auth_rate_limit_per_5min: 5000
-
-ephemeral: true

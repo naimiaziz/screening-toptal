@@ -30,7 +30,7 @@ done
 
 cluster="$(ecs_cluster "$env")"
 network="$(ssm_value "/conduit/$env/ecs/tools-network")"
-[ -n "$network" ] || die "no /conduit/$env/ecs/tools-network parameter - is the platform stack applied?"
+[ -n "$network" ] || die "no /conduit/$env/ecs/tools-network parameter - is the cluster layer applied?"
 
 args=(--cluster "$cluster" --task-definition "$family" --launch-type FARGATE
   --network-configuration "$network" --started-by "ops-${USER:-ci}" --count 1)

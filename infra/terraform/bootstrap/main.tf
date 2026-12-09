@@ -18,8 +18,15 @@ locals {
   region     = data.aws_region.current.region
   partition  = data.aws_partition.current.partition
   repo       = var.github_repo
-  oidc_arn   = var.create_oidc_provider ? aws_iam_openid_connect_provider.github[0].arn : data.aws_iam_openid_connect_provider.github[0].arn
-  regions    = compact(distinct([local.region, "us-east-1", var.dr_region]))
+  # OIDC "sub" prefixes this repository may present: the legacy owner/name form and, when
+  # the ids are known, GitHub's immutable form owner@<id>/name@<id>. Both are exact matches.
+  repo_subjects = compact([
+    "repo:${var.github_repo}",
+    var.github_owner_id != "" && var.github_repo_id != "" ? format("repo:%s@%s/%s@%s",
+    split("/", var.github_repo)[0], var.github_owner_id, split("/", var.github_repo)[1], var.github_repo_id) : "",
+  ])
+  oidc_arn = var.create_oidc_provider ? aws_iam_openid_connect_provider.github[0].arn : data.aws_iam_openid_connect_provider.github[0].arn
+  regions  = compact(distinct([local.region, "us-east-1", var.dr_region]))
 }
 
 # ---------------------------------------------------------------------------
@@ -238,12 +245,13 @@ data "aws_iam_openid_connect_provider" "github" {
 # trust policy factory: which workflow contexts may assume which role
 data "aws_iam_policy_document" "trust" {
   for_each = {
-    plan = ["repo:${local.repo}:pull_request"]
+    # read-only plans: pull requests and pushes to any branch of THIS repo
+    plan = flatten([for r in local.repo_subjects : ["${r}:pull_request", "${r}:ref:refs/heads/*"]])
     # any branch of THIS repo may publish images (CI pushes them after the tests pass);
     # fork pull requests never match (their token subject is ":pull_request")
-    build      = ["repo:${local.repo}:ref:refs/heads/*"]
-    staging    = ["repo:${local.repo}:environment:staging"]
-    production = ["repo:${local.repo}:environment:production"]
+    build      = [for r in local.repo_subjects : "${r}:ref:refs/heads/*"]
+    staging    = [for r in local.repo_subjects : "${r}:environment:staging"]
+    production = [for r in local.repo_subjects : "${r}:environment:production"]
   }
 
   statement {
@@ -278,6 +286,23 @@ resource "aws_iam_role_policy_attachment" "plan_readonly" {
 }
 
 data "aws_iam_policy_document" "plan_state" {
+  # A plan refreshes the secrets Terraform manages (JWT, app DB password). ReadOnlyAccess does
+  # not cover secret values; the same values are already in the state this role can read.
+  statement {
+    sid       = "ReadManagedSecrets"
+    actions   = ["secretsmanager:GetSecretValue"]
+    resources = ["arn:${local.partition}:secretsmanager:*:${local.account_id}:secret:conduit/*"]
+  }
+  statement {
+    sid       = "DecryptSecretsViaSecretsManager"
+    actions   = ["kms:Decrypt"]
+    resources = ["*"]
+    condition {
+      test     = "StringLike"
+      variable = "kms:ViaService"
+      values   = ["secretsmanager.*.amazonaws.com"]
+    }
+  }
   statement {
     sid       = "ReadState"
     actions   = ["s3:GetObject", "s3:ListBucket"]

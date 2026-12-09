@@ -3,20 +3,21 @@
 #
 #   ops/scripts/deploy/deploy.sh <staging|production> <git-sha> [options]
 #
-#   --skip-platform      do not apply the platform stack; release only
+#   --skip-platform      do not apply the platform layers; release only
 #   --skip-snapshot      do not take a pre-deploy RDS snapshot (default: yes for production)
 #   --skip-migrate       do not run database migrations
 #   --no-auto-rollback   leave a failed rollout in place for inspection
-#   --plan-only          show the Terraform plans (platform + service) and stop
+#   --plan-only          show the Terraform plans (platform layers + service) and stop
 #
 # Two Terraform stacks, one workspace per environment (<env> = workspace name; values
-# come from infra/terraform/config/common.yaml + staging.yml | prod.yml):
-#   platform  infra/terraform/platform   network, database, ALB, cluster, monitoring, backups
+# come from infra/terraform/<layer>/config/common.yaml + staging.yml | prod.yml):
+#   platform  infra/terraform/{foundation,network,database,cluster,entrypoint,operations}
+#             six layers, applied in that order by ops/scripts/runtime/infra.sh
 #   service   infra/terraform/service    task definitions, ECS service, schedules (per release)
 #
 # What happens (all steps are idempotent, so a failed run can simply be re-run):
 #   1. resolve the images built for <sha> (conduit/api, conduit/tools) to their digests
-#   2. apply the platform stack (a no-op unless infrastructure code changed)
+#   2. apply the platform layers (no-ops unless infrastructure code changed)
 #   3. [production] manual RDS snapshot
 #   4. migrate: apply the service stack with the NEW tools image (API unchanged), then run
 #      the migration as a one-off ECS task and check its exit code. Migrations are
@@ -42,6 +43,7 @@ sha="${2:-}"
 [ -n "$env" ] && [ -n "$sha" ] || die "usage: deploy.sh <staging|production> <git-sha> [options]" 2
 shift 2
 require_env "$env"
+sha="$(full_sha "$sha")" # a short sha (image tag) is expanded to the full commit sha
 
 platform=1
 snapshot=0
@@ -62,20 +64,15 @@ while [ $# -gt 0 ]; do
 done
 
 TF="$(tf_bin)"
-PLATFORM_DIR="$REPO_ROOT/infra/terraform/platform"
 SERVICE_DIR="$REPO_ROOT/infra/terraform/service"
 ssm_prefix="/conduit/$env/release"
 start_epoch="$(date +%s)"
 bucket="$(state_bucket)"
 
-tfp() { (cd "$PLATFORM_DIR" && "$TF" "$@"); }
-tfs() { (cd "$SERVICE_DIR" && "$TF" "$@"); }
+tfs() { (cd "$SERVICE_DIR" && env -u TF_WORKSPACE "$TF" "$@"); }
 
 # Region inputs come from AWS_REGION (common.sh) so one setting moves the whole stack;
 # AWS_DR_REGION is optional and only matters when enable_dr_copy is true.
-platform_args=(-input=false -var "region=$AWS_REGION")
-[ -n "${AWS_DR_REGION:-}" ] && platform_args+=(-var "dr_region=$AWS_DR_REGION")
-[ -n "${TF_EXTRA_VAR_FILE:-}" ] && platform_args+=(-var-file "$TF_EXTRA_VAR_FILE")
 service_base_args=(-input=false -var "region=$AWS_REGION" -var "state_bucket=$bucket")
 
 # ------------------------------------------------------------------ 1. inputs
@@ -102,29 +99,28 @@ service_apply() { # api-image tools-image release-sha api-enabled
 }
 
 # ------------------------------------------------------------------ 2. platform
-log "initialising backends (workspace $env)"
-unset TF_WORKSPACE # the workspace is selected explicitly below
-for stack in tfp tfs; do
-  "$stack" init -input=false -reconfigure -backend-config="bucket=$bucket" -backend-config=backend.hcl \
-    -backend-config="region=$AWS_REGION" >/dev/null
-  "$stack" workspace select -or-create "$env" >/dev/null
-done
-
 if [ "$plan_only" = 1 ]; then
-  log "platform plan"
-  tfp plan "${platform_args[@]}"
-  log "service plan (state of the platform as currently applied)"
-  tfs plan "${service_base_args[@]}" -var "api_image=$new_api" -var "tools_image=$new_tools" \
-    -var "release_sha=$sha" -var "api_enabled=true"
+  "$HERE/../runtime/infra.sh" "$env" plan
+  if layer_deployed "$env" cluster; then
+    log "service plan (against the layers as currently applied)"
+    tf_use service "$env" create
+    tfs plan "${service_base_args[@]}" -var "api_image=$new_api" -var "tools_image=$new_tools" \
+      -var "release_sha=$sha" -var "api_enabled=true"
+  else
+    log "service: not planned - the cluster layer is not applied yet"
+  fi
   exit 0
 fi
 
 if [ "$platform" = 1 ]; then
-  log "applying the platform stack"
-  tfp apply -auto-approve "${platform_args[@]}" || die "platform apply failed (no release change was made)"
+  "$HERE/../runtime/infra.sh" "$env" apply --yes || die "platform apply failed (no release change was made)"
 fi
-site_url="$(tfp output -raw site_url)"
-alb="$(tfp output -raw alb_dns_name 2>/dev/null || true)"
+log "initialising the service stack (workspace $env)"
+tf_use service "$env" create
+tf_use entrypoint "$env" || die "the entrypoint layer is not deployed in $env"
+tf_use cluster "$env" || die "the cluster layer is not deployed in $env"
+site_url="$(tf_in entrypoint output -raw site_url)"
+alb="$(tf_in cluster output -raw alb_dns_name 2>/dev/null || true)"
 log "site: $site_url"
 
 # ------------------------------------------------------------------ rollback

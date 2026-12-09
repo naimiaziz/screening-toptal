@@ -1,0 +1,6 @@
+api_cpu: 1024
+api_memory: 2048
+api_min_tasks: 3          # one per AZ
+api_max_tasks: 12
+container_insights: true
+log_retention_days: 90

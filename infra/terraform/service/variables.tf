@@ -5,8 +5,9 @@ variable "region" {
 }
 
 variable "state_bucket" {
-  description = "Terraform state bucket (conduit-tfstate-<account-id>); the platform outputs are read from it."
+  description = "Terraform state bucket the cluster layer is read from. Empty: conduit-tfstate-<account-id>."
   type        = string
+  default     = ""
 }
 
 # --- release inputs, supplied by ops/scripts/deploy/deploy.sh on every deploy --------

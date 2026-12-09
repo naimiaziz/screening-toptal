@@ -13,6 +13,7 @@ need aws tar
 env="${1:?usage: frontend-release.sh <env> <git-sha>}"
 sha="${2:?usage: frontend-release.sh <env> <git-sha>}"
 require_env "$env"
+sha="$(full_sha "$sha")" # accepts the short sha too
 
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT

@@ -1,0 +1,2 @@
+enable_exec: true         # shell into a task for debugging (audited)
+ephemeral: true

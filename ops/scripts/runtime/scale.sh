@@ -9,7 +9,7 @@
 #   scale.sh production 14 --max 20 --yes  # raise the ceiling first, then scale out
 #
 # A change of --min/--max is a runtime override only: the next deployment resets it to
-# api_min_tasks / api_max_tasks in infra/terraform/config/*.yaml. For a permanent change edit the code.
+# api_min_tasks / api_max_tasks in infra/terraform/cluster/config/*.yaml. For a permanent change edit the code.
 set -Eeuo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 # shellcheck source=ops/scripts/common.sh

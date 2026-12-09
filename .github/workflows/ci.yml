@@ -1,8 +1,8 @@
 name: CI
 
 # Every pull request (and every push to a non-default branch) must be green before merge.
-# AWS credentials are used only by the read-only `terraform-plan` job and by `publish-images`
-# (pushes the tested images of every branch push to ECR, tagged with the commit sha).
+# AWS credentials are used only by `publish-images` (pushes the tested images of every branch
+# push to ECR). Terraform plans run in terraform.yml, only when Terraform code changes.
 on:
   pull_request:
   push:
@@ -182,9 +182,9 @@ jobs:
         run: tofu fmt -check -recursive infra/terraform
       - name: Terraform / OpenTofu - validate every root module
         run: |
-          # platform/service read config/<workspace>.yml, so validate in the staging workspace
-          # (production is rejected until config/prod.yml sets a domain - by design)
-          for dir in infra/terraform/bootstrap infra/terraform/platform infra/terraform/service; do
+          # the layers and service read <root>/config/<workspace>.yml, so validate in the staging workspace
+          # (production is rejected until foundation/config/prod.yml sets a domain - by design)
+          for dir in infra/terraform/bootstrap infra/terraform/{foundation,network,database,cluster,entrypoint,operations,service}; do
             echo "::group::validate $dir"
             tofu -chdir="$dir" init -backend=false -input=false >/dev/null
             TF_WORKSPACE=staging tofu -chdir="$dir" validate
@@ -192,7 +192,7 @@ jobs:
           done
       - name: tflint
         env:
-          TF_WORKSPACE: staging # platform/service need a config/<workspace>.yml, like validate above
+          TF_WORKSPACE: staging # platform/service need a <root>/config/<workspace>.yml, like validate above
         run: |
           tflint --init
           tflint --recursive --minimum-failure-severity=error
@@ -220,78 +220,3 @@ jobs:
           node-version: ${{ env.NODE_VERSION }}
       - uses: grafana/setup-k6-action@v1
       - run: ops/tests/perf/selftest.sh
-
-  # ------------------------------------------------------------------ what would change?
-  terraform-plan:
-    name: Terraform plan (read-only, pull requests)
-    runs-on: ubuntu-latest
-    if: github.event_name == 'pull_request' && vars.AWS_ROLE_PLAN != '' && github.event.pull_request.head.repo.full_name == github.repository
-    needs: [iac]
-    permissions:
-      id-token: write
-      contents: read
-      pull-requests: write
-    strategy:
-      matrix:
-        # production is planned only once it exists (ENABLE_PRODUCTION=true)
-        environment: ${{ fromJSON(vars.ENABLE_PRODUCTION == 'true' && '["staging","production"]' || '["staging"]') }}
-    steps:
-      - uses: actions/checkout@v7
-      - uses: opentofu/setup-opentofu@v1
-        with:
-          tofu_version: ${{ env.TOFU_VERSION }}
-      - uses: aws-actions/configure-aws-credentials@v4
-        with:
-          role-to-assume: ${{ vars.AWS_ROLE_PLAN }}
-          aws-region: ${{ vars.AWS_REGION || 'eu-north-1' }}
-      - name: Plan the platform stack, and the service stack against the running release
-        id: plan
-        working-directory: infra/terraform
-        env:
-          ENVIRONMENT: ${{ matrix.environment }}
-          AWS_DR_REGION: ${{ vars.AWS_DR_REGION }}
-        run: |
-          account="$(aws sts get-caller-identity --query Account --output text)"
-          bucket="conduit-tfstate-$account"
-          param() { aws ssm get-parameter --name "/conduit/$ENVIRONMENT/release/$1" --query Parameter.Value --output text 2>/dev/null || true; }
-          region_args=(-var "region=$AWS_REGION")
-          [ -n "$AWS_DR_REGION" ] && region_args+=(-var "dr_region=$AWS_DR_REGION")
-          rc=0
-          {
-            echo "## platform (workspace $ENVIRONMENT)"
-            tofu -chdir=platform init -input=false -backend-config="bucket=$bucket" -backend-config=backend.hcl \
-              -backend-config="region=$AWS_REGION" >/dev/null
-            # the read-only plan role cannot create a workspace: a missing one plans from empty state
-            tofu -chdir=platform workspace select "$ENVIRONMENT" >/dev/null 2>&1 ||
-              echo "(workspace $ENVIRONMENT not created yet: planning from empty state)"
-            TF_WORKSPACE="$ENVIRONMENT" tofu -chdir=platform plan -input=false -lock=false -no-color -detailed-exitcode "${region_args[@]}" || rc=$?
-            api="$(param api-image)"
-            if [ -n "$api" ]; then
-              echo "## service (running release $(param current))"
-              tofu -chdir=service init -input=false -backend-config="bucket=$bucket" -backend-config=backend.hcl \
-                -backend-config="region=$AWS_REGION" >/dev/null
-              TF_WORKSPACE="$ENVIRONMENT" tofu -chdir=service plan -input=false -lock=false -no-color -detailed-exitcode \
-                -var "region=$AWS_REGION" -var "state_bucket=$bucket" -var "api_image=$api" -var "tools_image=$(param tools-image)" \
-                -var "release_sha=$(param current)" || { r=$?; [ "$r" -gt "$rc" ] && rc=$r; }
-            else
-              echo "## service: not deployed yet, nothing to plan"
-            fi
-          } >plan.txt 2>&1
-          cat plan.txt
-          # exit code 2 = changes present (expected on infra PRs), 1 = error
-          [ "$rc" -ne 1 ]
-      - name: Comment the plan on the pull request
-        if: always() && steps.plan.outcome != 'skipped'
-        uses: actions/github-script@v7
-        env:
-          ENVIRONMENT: ${{ matrix.environment }}
-        with:
-          script: |
-            const fs = require('fs');
-            const file = 'infra/terraform/plan.txt';
-            let plan = fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : '(no plan output)';
-            if (plan.length > 60000) plan = plan.slice(0, 60000) + '\n... (truncated)';
-            await github.rest.issues.createComment({
-              owner: context.repo.owner, repo: context.repo.repo, issue_number: context.issue.number,
-              body: `### Terraform plan - ${process.env.ENVIRONMENT}\n<details><summary>Show plan</summary>\n\n\`\`\`\n${plan}\n\`\`\`\n</details>`,
-            });

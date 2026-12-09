@@ -30,7 +30,7 @@ while read -r f; do
 done <<<"$changed"
 
 if [ "$bad" = 1 ]; then
-  if git log --format=%B "$base"..HEAD | grep -q '\[destructive-migration-ok\]'; then
+  if grep -q '\[destructive-migration-ok\]' <<<"$(git log --format=%B "$base"..HEAD)"; then
     echo "breaking statements found but acknowledged with [destructive-migration-ok]"
     exit 0
   fi

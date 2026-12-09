@@ -1,0 +1,5 @@
+# Required in production (TLS CloudFront -> ALB), checked by the entrypoint layer.
+domain_name: ""
+route53_zone_id: ""
+log_retention_days: 90
+access_log_retention_days: 400

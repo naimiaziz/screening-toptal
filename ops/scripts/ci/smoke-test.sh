@@ -45,10 +45,10 @@ expect_ok() {
 }
 
 # helpers executed by expect_ok (each returns non-zero on failure)
-spa_has_root() { curl -fsS --max-time 15 "$1" | grep -q '<app-root'; }
+spa_has_root() { grep -q '<app-root' <<<"$(curl -fsS --max-time 15 "$1")"; }
 json_check() { curl -fsS --max-time 15 "$1" | jq -e "$2" >/dev/null; }
 status_is() { [ "$(curl -s -o /dev/null -w '%{http_code}' --max-time 15 "$1")" = "$2" ]; }
-has_header() { curl -sI --max-time 15 "$1" | grep -qi "^$2:"; }
+has_header() { grep -qi "^$2:" <<<"$(curl -sI --max-time 15 "$1")"; }
 alb_refuses() {
   local code
   code="$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 "http://$1/api/tags" || true)"

@@ -1,0 +1,4 @@
+# Settings of this layer only. The workspace picks the override file (shallow merge, it wins):
+#   staging -> staging.yml, production -> prod.yml
+# api_min_tasks / container_insights come from the cluster layer.
+db_connections_alarm: 60

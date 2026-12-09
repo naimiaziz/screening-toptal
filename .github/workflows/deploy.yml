@@ -145,7 +145,7 @@ jobs:
         run: ops/scripts/deploy/frontend-release.sh staging "$SHA"
       - name: Site URL
         id: url
-        run: echo "url=$(tofu -chdir=infra/terraform/platform output -raw site_url)" >> "$GITHUB_OUTPUT"
+        run: echo "url=$(tofu -chdir=infra/terraform/entrypoint output -raw site_url)" >> "$GITHUB_OUTPUT"
       - name: Smoke test
         env:
           SHA: ${{ needs.build.outputs.sha }}
@@ -289,8 +289,8 @@ jobs:
         env:
           SHA: ${{ needs.build.outputs.sha }}
         run: |
-          url="$(tofu -chdir=infra/terraform/platform output -raw site_url)"
-          alb="$(tofu -chdir=infra/terraform/platform output -raw alb_dns_name)"
+          url="$(tofu -chdir=infra/terraform/entrypoint output -raw site_url)"
+          alb="$(tofu -chdir=infra/terraform/cluster output -raw alb_dns_name)"
           ops/scripts/ci/smoke-test.sh "$url" --expect-version "$SHA" --alb-host "$alb"
       - name: Roll back (the backend deployed fine but the frontend or the smoke test failed)
         if: ${{ failure() && steps.backend.outcome == 'success' && steps.previous.outputs.sha != '' }}

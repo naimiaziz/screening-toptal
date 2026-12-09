@@ -1,21 +1,21 @@
-# Same workspaces and config files as infra/terraform/platform:
-#   workspace staging -> config/staging.yml, production -> config/prod.yml
+module "env" {
+  source = "../modules/env"
+
+  stack           = "service"
+  region_override = var.region
+}
+
+data "aws_caller_identity" "current" {}
+
 locals {
-  env_files   = { staging = "staging.yml", production = "prod.yml" }
-  environment = terraform.workspace
-  env_file    = lookup(local.env_files, local.environment, "workspace-must-be-staging-or-production.yml")
-
-  cfg = merge(
-    yamldecode(file("${path.module}/../config/common.yaml")),
-    yamldecode(file("${path.module}/../config/${local.env_file}")),
-  )
-
-  region = var.region != "" ? var.region : local.cfg.region
+  environment = module.env.environment
+  cfg         = module.env.cfg
+  region      = module.env.region
 }
 
 # SERVICE STACK: what changes with every release. Applied by ops/scripts/deploy/deploy.sh
-# with the image digests of one commit; the platform stack (platform/, same workspace) holds everything
-# else and is applied only when infrastructure code changes.
+# with the image digests of one commit; the six platform layers (foundation ... operations, same
+# workspace) hold everything else and are applied only when infrastructure code changes.
 #
 #   task definitions  api (service), tools (migrations + ad-hoc jobs), backup, verify
 #   ECS service       rolling, ALB health gated, circuit breaker + alarm rollback
@@ -23,17 +23,19 @@ locals {
 #   schedules         daily backup, weekly restore verification (EventBridge Scheduler)
 #   bookkeeping       SSM parameters with the running release, read by the ops scripts
 
-data "terraform_remote_state" "platform" {
-  backend = "s3"
-  config = {
-    bucket = var.state_bucket
-    key    = "envs/${local.environment}/terraform.tfstate"
-    region = local.region
-  }
+# Everything this stack runs on comes from the cluster layer (which already carries the
+# database secrets, dumps bucket, log groups... it was built with).
+module "upstream" {
+  source = "../modules/upstream"
+
+  bucket      = var.state_bucket != "" ? var.state_bucket : "conduit-tfstate-${data.aws_caller_identity.current.account_id}"
+  region      = local.region
+  environment = local.environment
+  layers      = ["cluster"]
 }
 
 locals {
-  p = data.terraform_remote_state.platform.outputs.service_inputs
+  p = module.upstream.outputs.cluster.service_inputs
 
   runtime_platform = {
     operatingSystemFamily = "LINUX"

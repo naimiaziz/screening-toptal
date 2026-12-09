@@ -15,14 +15,8 @@ terraform {
 }
 
 provider "aws" {
-  region = local.region
+  region = module.env.region
   default_tags {
-    tags = {
-      Project     = "conduit"
-      Environment = local.environment
-      ManagedBy   = "terraform"
-      Stack       = "service"
-      Repository  = local.cfg.repository
-    }
+    tags = module.env.default_tags
   }
 }
