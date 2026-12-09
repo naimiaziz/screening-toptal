@@ -1,0 +1,28 @@
+#!/bin/bash
+# Rendered by Terraform (modules/compute). Runs once per instance at first boot.
+# It only records *where* things are; all logic lives in /usr/local/bin/conduit-bootstrap,
+# which Ansible baked into the AMI. Secrets are never placed in user data.
+set -euo pipefail
+
+install -d -m 0755 /etc/conduit
+cat > /etc/conduit/node.env <<'EOF'
+NODE_ROLE=${role}
+ENVIRONMENT=${environment}
+AWS_REGION=${region}
+AWS_DEFAULT_REGION=${region}
+ASG_NAME=${asg_name}
+APP_PORT=${app_port}
+DB_APP_SECRET_ARN=${db_app_secret_arn}
+DB_MASTER_SECRET_ARN=${db_master_secret_id}
+JWT_SECRET_ARN=${jwt_secret_arn}
+LOG_GROUP_APP=${log_group_app}
+LOG_GROUP_SYSTEM=${log_group_system}
+LOG_GROUP_OPS=${log_group_ops}
+DUMPS_BUCKET=${dumps_bucket}
+ARTIFACTS_BUCKET=${artifacts_bucket}
+CORS_ORIGIN=${cors_origin}
+PGSSLMODE=${node_ssl_mode}
+EOF
+chmod 0644 /etc/conduit/node.env
+
+exec /usr/local/bin/conduit-bootstrap

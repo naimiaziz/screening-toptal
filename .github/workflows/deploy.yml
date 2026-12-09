@@ -1,0 +1,317 @@
+name: Deploy
+
+# Continuous delivery pipeline: every commit that lands on main is built once and promoted
+#
+#   build (artifacts + AMI + SBOM)
+#     -> staging: migrate, rolling deploy, smoke
+#          -> API contract tests (Hurl) | browser tests (Playwright)
+#               -> load test + performance-regression gate (k6)
+#                    -> production (approval) : snapshot, migrate, rolling deploy, smoke, auto-rollback
+#
+# AWS access is keyless (GitHub OIDC); each stage assumes its own narrowly scoped role
+# (see infra/terraform/bootstrap). Required repository variables are listed in RUNBOOK.md.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      sha:
+        description: 'Commit to (re)deploy; empty = the commit this workflow runs on'
+        required: false
+        type: string
+      target:
+        description: 'How far to promote'
+        required: true
+        type: choice
+        options: [production, staging]
+        default: production
+
+permissions:
+  contents: read
+
+env:
+  NODE_VERSION: '22'
+  HURL_VERSION: '6.1.1'
+  TOFU_VERSION: '1.10.6'
+  AWS_REGION: ${{ vars.AWS_REGION || 'eu-west-1' }}
+
+jobs:
+  # ===================================================================== build
+  build:
+    name: Build artifacts and bake AMI
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      id-token: write
+      contents: read
+    outputs:
+      sha: ${{ steps.sha.outputs.sha }}
+    steps:
+      - name: Resolve the commit to release
+        id: sha
+        env:
+          INPUT_SHA: ${{ inputs.sha }}
+        run: |
+          sha="${INPUT_SHA:-$GITHUB_SHA}"
+          [[ "$sha" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::'$sha' is not a full commit sha"; exit 1; }
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ steps.sha.outputs.sha }}
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_BUILD }}
+          aws-region: ${{ env.AWS_REGION }}
+      - name: Is there already an image for this commit?
+        id: existing
+        env:
+          SHA: ${{ steps.sha.outputs.sha }}
+        run: |
+          if ami="$(bash -c '. ops/scripts/common.sh; ami_for_release "$1"' _ "$SHA")"; then
+            echo "found=true" >> "$GITHUB_OUTPUT"; echo "AMI $ami already exists for $SHA - nothing to build" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "found=false" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: oven-sh/setup-bun@v2
+        if: steps.existing.outputs.found == 'false'
+      - uses: actions/setup-node@v4
+        if: steps.existing.outputs.found == 'false'
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - name: Package the release (API bundle, Prisma migrations, SPA)
+        if: steps.existing.outputs.found == 'false'
+        env:
+          SHA: ${{ steps.sha.outputs.sha }}
+        run: ops/scripts/ci/package-release.sh "$SHA"
+      - name: Software bill of materials
+        if: steps.existing.outputs.found == 'false'
+        env:
+          SHA: ${{ steps.sha.outputs.sha }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/sbom" && tar -xzf "dist/conduit-api-$SHA.tar.gz" -C "$RUNNER_TEMP/sbom"
+          (cd "$RUNNER_TEMP/sbom/api" && npm sbom --omit=dev --sbom-format cyclonedx > "$GITHUB_WORKSPACE/dist/sbom-$SHA.cdx.json")
+      - name: Publish the artifacts to the release bucket
+        if: steps.existing.outputs.found == 'false'
+        env:
+          SHA: ${{ steps.sha.outputs.sha }}
+        run: |
+          ops/scripts/ci/upload-release.sh "$SHA"
+          aws s3 cp --only-show-errors "dist/sbom-$SHA.cdx.json" "s3://conduit-artifacts-$(aws sts get-caller-identity --query Account --output text)/releases/$SHA/sbom.cdx.json"
+      - uses: actions/upload-artifact@v4
+        if: steps.existing.outputs.found == 'false'
+        with:
+          name: sbom-${{ steps.sha.outputs.sha }}
+          path: dist/sbom-*.cdx.json
+          retention-days: 90
+      - uses: hashicorp/setup-packer@v3
+        if: steps.existing.outputs.found == 'false'
+      - uses: actions/setup-python@v5
+        if: steps.existing.outputs.found == 'false'
+        with:
+          python-version: '3.12'
+      - name: Bake the immutable machine image (Packer + Ansible)
+        if: steps.existing.outputs.found == 'false'
+        env:
+          SHA: ${{ steps.sha.outputs.sha }}
+          SUBNET: ${{ vars.PACKER_SUBNET_ID }}
+        run: |
+          pip install -r infra/ansible/requirements.txt
+          packer init infra/packer/conduit-node.pkr.hcl
+          packer build \
+            -var "region=$AWS_REGION" -var "subnet_id=$SUBNET" -var "release_sha=$SHA" \
+            -var "release_tarball=$PWD/dist/conduit-api-$SHA.tar.gz" \
+            infra/packer/conduit-node.pkr.hcl
+
+  # ===================================================================== staging
+  staging:
+    name: Staging - migrate, rolling deploy, smoke
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    environment: staging
+    concurrency:
+      group: deploy-staging
+      cancel-in-progress: false
+    permissions:
+      id-token: write
+      contents: read
+    outputs:
+      url: ${{ steps.url.outputs.url }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.build.outputs.sha }}
+      - uses: opentofu/setup-opentofu@v1
+        with:
+          tofu_version: ${{ env.TOFU_VERSION }}
+          tofu_wrapper: false
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_STAGING }}
+          aws-region: ${{ env.AWS_REGION }}
+      - name: Deploy backend (migrate -> rolling replacement -> smoke; auto-rollback on failure)
+        env:
+          SHA: ${{ needs.build.outputs.sha }}
+        run: ops/scripts/deploy/deploy.sh staging "$SHA"
+      - name: Deploy frontend
+        env:
+          SHA: ${{ needs.build.outputs.sha }}
+        run: ops/scripts/deploy/frontend-release.sh staging "$SHA"
+      - name: Site URL
+        id: url
+        run: echo "url=$(tofu -chdir=infra/terraform/envs/staging output -raw site_url)" >> "$GITHUB_OUTPUT"
+      - name: Smoke test
+        env:
+          SHA: ${{ needs.build.outputs.sha }}
+          URL: ${{ steps.url.outputs.url }}
+        run: ops/scripts/ci/smoke-test.sh "$URL" --expect-version "$SHA"
+
+  staging-api-tests:
+    name: Staging - API contract tests (Hurl)
+    needs: [build, staging]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.build.outputs.sha }}
+      - name: Install Hurl
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/hurl.deb" "https://github.com/Orange-OpenSource/hurl/releases/download/${HURL_VERSION}/hurl_${HURL_VERSION}_amd64.deb"
+          sudo apt-get install -y "$RUNNER_TEMP/hurl.deb"
+      - name: Run the RealWorld API suite against staging
+        env:
+          URL: ${{ needs.staging.outputs.url }}
+        run: HOST="$URL/api" specs/api/run-api-tests-hurl.sh
+
+  staging-e2e:
+    name: Staging - browser tests (Playwright)
+    needs: [build, staging]
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: apps/frontend
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.build.outputs.sha }}
+      - uses: oven-sh/setup-bun@v2
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - run: bun install --frozen-lockfile
+      - run: npx playwright install --with-deps chromium
+      - name: Run the RealWorld e2e suite against staging
+        env:
+          CI: 'true'
+          E2E_BASE_URL: ${{ needs.staging.outputs.url }}
+        run: npx playwright test --grep-invert @security
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: playwright-report
+          path: |
+            apps/frontend/playwright-report
+            apps/frontend/e2e-results.xml
+          retention-days: 14
+
+  staging-perf:
+    name: Staging - load test and performance-regression gate (k6)
+    needs: [build, staging, staging-api-tests, staging-e2e]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: staging # OIDC role that may read/write the perf baseline and publish metrics
+    concurrency:
+      group: perf-staging
+      cancel-in-progress: false
+    permissions:
+      id-token: write
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.build.outputs.sha }}
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_STAGING }}
+          aws-region: ${{ env.AWS_REGION }}
+      - uses: grafana/setup-k6-action@v1
+      - name: Load test, compare with the rolling baseline, record this run on success
+        env:
+          SHA: ${{ needs.build.outputs.sha }}
+          URL: ${{ needs.staging.outputs.url }}
+          DURATION: ${{ vars.PERF_DURATION || '3m' }}
+          BROWSE_RPS: ${{ vars.PERF_BROWSE_RPS || '20' }}
+          WRITE_RPS: ${{ vars.PERF_WRITE_RPS || '2' }}
+          SLO_SCALE: ${{ vars.PERF_SLO_SCALE || '1' }}
+          PERF_OUT_DIR: ${{ runner.temp }}/perf
+        run: ops/tests/perf/run-perf.sh "$URL" staging "$SHA" --update-baseline
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: k6-summary
+          path: ${{ runner.temp }}/perf/k6-summary.json
+          retention-days: 30
+
+  # ===================================================================== production
+  production:
+    name: Production - snapshot, migrate, rolling deploy, smoke, auto-rollback
+    needs: [build, staging, staging-api-tests, staging-e2e, staging-perf]
+    if: ${{ inputs.target != 'staging' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    environment: production # configure required reviewers here: this is the manual approval gate
+    concurrency:
+      group: deploy-production
+      cancel-in-progress: false
+    permissions:
+      id-token: write
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.build.outputs.sha }}
+      - uses: opentofu/setup-opentofu@v1
+        with:
+          tofu_version: ${{ env.TOFU_VERSION }}
+          tofu_wrapper: false
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_PRODUCTION }}
+          aws-region: ${{ env.AWS_REGION }}
+      - name: Remember what is running now (for the rollback)
+        id: previous
+        run: echo "sha=$(aws ssm get-parameter --name /conduit/production/release/current --query Parameter.Value --output text 2>/dev/null || true)" >> "$GITHUB_OUTPUT"
+      - name: Deploy backend (RDS snapshot -> migrate -> rolling replacement -> smoke; auto-rollback on failure)
+        id: backend
+        env:
+          SHA: ${{ needs.build.outputs.sha }}
+        run: ops/scripts/deploy/deploy.sh production "$SHA"
+      - name: Deploy frontend
+        id: frontend
+        env:
+          SHA: ${{ needs.build.outputs.sha }}
+        run: ops/scripts/deploy/frontend-release.sh production "$SHA"
+      - name: Post-deploy smoke test through the public URL
+        id: smoke
+        env:
+          SHA: ${{ needs.build.outputs.sha }}
+        run: |
+          url="$(tofu -chdir=infra/terraform/envs/production output -raw site_url)"
+          alb="$(tofu -chdir=infra/terraform/envs/production output -raw alb_dns_name)"
+          ops/scripts/ci/smoke-test.sh "$url" --expect-version "$SHA" --alb-host "$alb"
+      - name: Roll back (the backend deployed fine but the frontend or the smoke test failed)
+        if: ${{ failure() && steps.backend.outcome == 'success' && steps.previous.outputs.sha != '' }}
+        env:
+          PREVIOUS: ${{ steps.previous.outputs.sha }}
+        run: |
+          ops/scripts/runtime/rollback.sh production "$PREVIOUS"
+          ops/scripts/deploy/frontend-release.sh production "$PREVIOUS"
+      - name: Summary
+        if: always()
+        env:
+          SHA: ${{ needs.build.outputs.sha }}
+          STATUS: ${{ job.status }}
+        run: |
+          echo "production deploy of \`$SHA\`: **$STATUS**" >> "$GITHUB_STEP_SUMMARY"

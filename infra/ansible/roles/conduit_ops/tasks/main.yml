@@ -1,0 +1,92 @@
+---
+# Tooling for the single "ops" node: migrations, logical backups, restore
+# verification. The same image runs it, so the scripts are versioned with the release.
+
+- name: Install the PostgreSQL 16 client tools (psql, pg_dump, pg_restore)
+  ansible.builtin.dnf:
+    name: postgresql16
+    state: present
+
+- name: Create the Prisma CLI directory
+  ansible.builtin.file:
+    path: "{{ conduit_home }}/prisma-cli"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Install the Prisma CLI (same version as the application) for `migrate deploy`
+  community.general.npm:
+    name: prisma
+    version: "{{ prisma_version }}"
+    path: "{{ conduit_home }}/prisma-cli"
+    state: present
+  environment:
+    PRISMA_CLI_BINARY_TARGETS: rhel-openssl-3.0.x
+
+- name: Prove the Prisma CLI and its engines work on this OS
+  ansible.builtin.command: "{{ conduit_home }}/prisma-cli/node_modules/.bin/prisma --version"
+  register: conduit_ops_prisma_cli_version
+  changed_when: false
+  environment:
+    PRISMA_HIDE_UPDATE_MESSAGE: "1"
+
+- name: Create script and log directories
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0750"
+  loop:
+    - /usr/local/lib/conduit
+    - "{{ conduit_ops_log_dir }}"
+
+- name: Install ops scripts from the repository
+  ansible.builtin.copy:
+    src: "{{ repo_root }}/ops/scripts/backup/{{ item }}"
+    dest: "/usr/local/lib/conduit/{{ item }}"
+    owner: root
+    group: root
+    mode: "0750"
+  loop:
+    - lib.sh
+    - db-backup.sh
+    - db-restore.sh
+    - verify-backup.sh
+    - run-migrations.sh
+
+- name: Install the database role/grant definitions used by migrations
+  ansible.builtin.copy:
+    src: "{{ repo_root }}/ops/db/roles.sql"
+    dest: /usr/local/lib/conduit/roles.sql
+    owner: root
+    group: root
+    mode: "0640"
+
+- name: Expose the scripts on the PATH
+  ansible.builtin.file:
+    src: "/usr/local/lib/conduit/{{ item.src }}"
+    dest: "/usr/local/bin/{{ item.dest }}"
+    state: link
+  loop:
+    - { src: db-backup.sh, dest: conduit-db-backup }
+    - { src: db-restore.sh, dest: conduit-db-restore }
+    - { src: verify-backup.sh, dest: conduit-verify-backup }
+    - { src: run-migrations.sh, dest: conduit-migrate }
+
+- name: Install systemd units for scheduled backups and restore verification
+  ansible.builtin.template:
+    src: "{{ item }}.j2"
+    dest: "/etc/systemd/system/{{ item }}"
+    owner: root
+    group: root
+    mode: "0644"
+  loop:
+    - conduit-db-backup.service
+    - conduit-db-backup.timer
+    - conduit-backup-verify.service
+    - conduit-backup-verify.timer
+  notify: Reload systemd
+
+# The timers are enabled by conduit-bootstrap only when NODE_ROLE=ops.

@@ -1,0 +1,257 @@
+name: CI
+
+# Every pull request (and every push to a non-default branch) must be green before merge.
+# Nothing here needs AWS credentials except the read-only `terraform-plan` job.
+on:
+  pull_request:
+  push:
+    branches-ignore: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  NODE_VERSION: '22'
+  HURL_VERSION: '6.1.1'
+  TOFU_VERSION: '1.10.6'
+  ACTIONLINT_VERSION: '1.7.7'
+
+jobs:
+  # ------------------------------------------------------------------ application
+  backend:
+    name: Backend - lint, test, build
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/backend
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: apps/backend/package-lock.json
+      - run: npm ci --no-audit --no-fund
+      - name: Generate the Prisma client (unit tests and the type-check need it)
+        run: npx prisma generate
+      - name: Lint
+        run: npx nx lint api
+      - name: Unit tests
+        run: npx nx test api --passWithNoTests
+      - name: Build
+        run: NX_DAEMON=false npx nx build api
+      - name: Dependency audit (production dependencies, high+)
+        run: npm audit --omit=dev --audit-level=high
+
+  frontend:
+    name: Frontend - test, build, bundle budget
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/frontend
+    steps:
+      - uses: actions/checkout@v7
+      - uses: oven-sh/setup-bun@v2
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - run: bun install --frozen-lockfile
+      - name: Unit tests
+        run: npx vitest run
+      - name: Production build (fails when bundle budgets in angular.json are exceeded)
+        run: npx ng build --configuration production
+
+  # The real deployable artifact, exercised the way production runs it: compiled bundle,
+  # production node_modules, least-privilege database role, API contract tests (Hurl).
+  api-integration:
+    name: API contract tests on the release artifact
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: conduit_admin # the role roles.sql grants default privileges for
+          POSTGRES_PASSWORD: admin-pw
+          POSTGRES_DB: conduit
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U conduit_admin -d conduit" --health-interval 5s
+          --health-timeout 5s --health-retries 12
+    env:
+      PGHOST: localhost
+      PGUSER: conduit_admin
+      PGPASSWORD: admin-pw
+      PGDATABASE: conduit
+    steps:
+      - uses: actions/checkout@v7
+      - uses: oven-sh/setup-bun@v2
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - name: Build release artifacts (same script the deploy pipeline uses)
+        run: ops/scripts/ci/package-release.sh "$GITHUB_SHA" "$RUNNER_TEMP/dist"
+      - name: Install Hurl
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/hurl.deb" "https://github.com/Orange-OpenSource/hurl/releases/download/${HURL_VERSION}/hurl_${HURL_VERSION}_amd64.deb"
+          sudo apt-get install -y "$RUNNER_TEMP/hurl.deb"
+      - name: Apply migrations as the owner, create the least-privilege role
+        run: |
+          mkdir -p "$RUNNER_TEMP/rel" && tar -xzf "$RUNNER_TEMP/dist/conduit-api-$GITHUB_SHA.tar.gz" -C "$RUNNER_TEMP/rel"
+          cd "$RUNNER_TEMP/rel/api"
+          DATABASE_URL="postgresql://conduit_admin:admin-pw@localhost:5432/conduit" \
+            node "$GITHUB_WORKSPACE/apps/backend/node_modules/prisma/build/index.js" migrate deploy --schema prisma/schema.prisma
+          psql -v ON_ERROR_STOP=1 -v app_password=app-pw -v dbname=conduit -f "$GITHUB_WORKSPACE/ops/db/roles.sql"
+      - name: Start the API as conduit_app (production mode)
+        run: |
+          cd "$RUNNER_TEMP/rel/api"
+          NODE_ENV=production PORT=3000 APP_VERSION="$GITHUB_SHA" JWT_SECRET=ci-only-secret \
+            DATABASE_URL="postgresql://conduit_app:app-pw@localhost:5432/conduit" \
+            nohup node main.js > "$RUNNER_TEMP/api.log" 2>&1 &
+          for _ in $(seq 1 30); do curl -fs http://localhost:3000/health/ready && break; sleep 1; done
+          curl -fs http://localhost:3000/health/ready
+      - name: Hurl API suite (RealWorld spec)
+        run: HOST=http://localhost:3000/api specs/api/run-api-tests-hurl.sh
+      - name: The API must have served the release it claims
+        run: |
+          served="$(curl -sI http://localhost:3000/api/tags | tr -d '\r' | awk -F': ' 'tolower($1)=="x-app-version"{print $2}')"
+          test "$served" = "$GITHUB_SHA"
+      - name: API log
+        if: always()
+        run: tail -n 50 "$RUNNER_TEMP/api.log" || true
+      - name: Keep the release artifacts for inspection
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-${{ github.sha }}
+          path: ${{ runner.temp }}/dist/
+          retention-days: 7
+
+  migrations:
+    name: Migrations are expand-only
+    runs-on: ubuntu-latest
+    if: github.event_name == 'pull_request'
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - run: ops/scripts/ci/check-migrations.sh "origin/${{ github.base_ref }}"
+
+  # ------------------------------------------------------------------ platform code
+  iac:
+    name: IaC - Terraform, Ansible, Packer, shell, workflows
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: opentofu/setup-opentofu@v1
+        with:
+          tofu_version: ${{ env.TOFU_VERSION }}
+      - uses: terraform-linters/setup-tflint@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: hashicorp/setup-packer@v3
+      - name: Terraform / OpenTofu - format
+        run: tofu fmt -check -recursive infra/terraform
+      - name: Terraform / OpenTofu - validate every root module
+        run: |
+          for dir in infra/terraform/bootstrap infra/terraform/envs/staging infra/terraform/envs/production; do
+            echo "::group::validate $dir"
+            tofu -chdir="$dir" init -backend=false -input=false >/dev/null
+            tofu -chdir="$dir" validate
+            echo "::endgroup::"
+          done
+      - name: tflint
+        run: |
+          tflint --init
+          tflint --recursive --minimum-failure-severity=error
+        working-directory: infra/terraform
+      - name: Ansible - install linters
+        run: pip install -r infra/ansible/requirements.txt
+      - name: Ansible - yamllint, ansible-lint, syntax check
+        working-directory: infra/ansible
+        run: |
+          yamllint .
+          ansible-lint
+          ansible-playbook playbooks/site.yml --syntax-check
+      - name: Packer - validate
+        working-directory: infra/packer
+        run: |
+          packer init conduit-node.pkr.hcl
+          packer validate -syntax-only conduit-node.pkr.hcl
+      - name: Shell scripts
+        run: |
+          sudo apt-get install -y shellcheck
+          shopt -s globstar
+          shellcheck -x ops/scripts/**/*.sh ops/tests/**/*.sh infra/ansible/roles/conduit_app/files/conduit-bootstrap
+      - name: Workflow files
+        run: |
+          bash <(curl -fsSL "https://raw.githubusercontent.com/rhysd/actionlint/v${ACTIONLINT_VERSION}/scripts/download-actionlint.bash") "${ACTIONLINT_VERSION}"
+          ./actionlint -color
+
+  perf-gate-selftest:
+    name: Performance gate self-test (detects an injected slowdown)
+    runs-on: ubuntu-latest
+    if: github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch'
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - uses: grafana/setup-k6-action@v1
+      - run: ops/tests/perf/selftest.sh
+
+  # ------------------------------------------------------------------ what would change?
+  terraform-plan:
+    name: Terraform plan (read-only, pull requests)
+    runs-on: ubuntu-latest
+    if: github.event_name == 'pull_request' && vars.AWS_ROLE_PLAN != '' && github.event.pull_request.head.repo.full_name == github.repository
+    needs: [iac]
+    permissions:
+      id-token: write
+      contents: read
+      pull-requests: write
+    strategy:
+      matrix:
+        environment: [staging, production]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: opentofu/setup-opentofu@v1
+        with:
+          tofu_version: ${{ env.TOFU_VERSION }}
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_PLAN }}
+          aws-region: ${{ vars.AWS_REGION || 'eu-west-1' }}
+      - name: Plan against the current release (no AMI change)
+        id: plan
+        working-directory: infra/terraform/envs/${{ matrix.environment }}
+        run: |
+          account="$(aws sts get-caller-identity --query Account --output text)"
+          current_ami="$(aws ssm get-parameter --name /conduit/${{ matrix.environment }}/release/ami --query Parameter.Value --output text 2>/dev/null || echo ami-00000000000000000)"
+          current_sha="$(aws ssm get-parameter --name /conduit/${{ matrix.environment }}/release/current --query Parameter.Value --output text 2>/dev/null || echo none)"
+          tofu init -input=false -backend-config="bucket=conduit-tfstate-$account" -backend-config=backend.hcl >/dev/null
+          set -o pipefail
+          tofu plan -input=false -lock=false -no-color -detailed-exitcode \
+            -var "ami_id=$current_ami" -var "release_sha=$current_sha" -var "artifacts_bucket=conduit-artifacts-$account" \
+            | tee plan.txt || rc=$?
+          # exit code 2 = changes present (expected on infra PRs), 1 = error
+          [ "${rc:-0}" -ne 1 ]
+      - name: Comment the plan on the pull request
+        if: always() && steps.plan.outcome != 'skipped'
+        uses: actions/github-script@v7
+        env:
+          ENVIRONMENT: ${{ matrix.environment }}
+        with:
+          script: |
+            const fs = require('fs');
+            const file = `infra/terraform/envs/${process.env.ENVIRONMENT}/plan.txt`;
+            let plan = fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : '(no plan output)';
+            if (plan.length > 60000) plan = plan.slice(0, 60000) + '\n... (truncated)';
+            await github.rest.issues.createComment({
+              owner: context.repo.owner, repo: context.repo.repo, issue_number: context.issue.number,
+              body: `### Terraform plan - ${process.env.ENVIRONMENT}\n<details><summary>Show plan</summary>\n\n\`\`\`\n${plan}\n\`\`\`\n</details>`,
+            });

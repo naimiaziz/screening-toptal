@@ -1,0 +1,17 @@
+---
+# The agent configuration is a *template*: log group names differ per
+# environment, so conduit-bootstrap renders it with envsubst at first boot and
+# starts the agent. Nothing is written to the host that is not also shipped.
+
+- name: Install the agent configuration template
+  ansible.builtin.copy:
+    src: cwagent.json.tpl
+    dest: "{{ conduit_config_dir }}/cwagent.json.tpl"
+    owner: root
+    group: root
+    mode: "0644"
+
+- name: Keep the agent from starting with an empty configuration before bootstrap renders it
+  ansible.builtin.systemd_service:
+    name: amazon-cloudwatch-agent
+    enabled: false

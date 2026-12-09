@@ -1,0 +1,6 @@
+# Control-node tooling used by the Packer build and by CI (pip install -r).
+# The community "ansible" package bundles ansible.posix and community.general,
+# so no download from Ansible Galaxy is needed at build time.
+ansible>=11,<14
+ansible-lint>=25.1
+yamllint>=1.35

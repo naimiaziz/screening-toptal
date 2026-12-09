@@ -1,0 +1,16 @@
+---
+# Repository root, relative to playbooks/ (used to ship ops scripts into the image).
+repo_root: "{{ playbook_dir }}/../../.."
+
+# Supplied by Packer (--extra-vars).
+release_sha: unknown
+release_tarball: /tmp/release.tar.gz
+
+node_package: nodejs22
+prisma_version: "4.16.2" # must match apps/backend/package.json
+
+conduit_user: conduit
+conduit_home: /opt/conduit
+conduit_log_dir: /var/log/conduit
+conduit_ops_log_dir: /var/log/conduit-ops
+conduit_config_dir: /etc/conduit

@@ -1,0 +1,105 @@
+#!/usr/bin/env bash
+# conduit-bootstrap - first-boot configuration of a Conduit node (app or ops).
+#
+# Invoked once by the user data that Terraform renders (modules/compute). It:
+#   1. starts log shipping first, so even a failed boot is diagnosable centrally
+#   2. fetches secrets from Secrets Manager with the instance role (never from user data)
+#   3. app role: writes the service environment, starts the API and runs a
+#      *readiness gate*; if the node cannot serve (bad DB config, bad release) it
+#      tells the Auto Scaling group it is Unhealthy so a rolling deployment halts and
+#      rolls back instead of sending traffic to it
+#   4. ops role: enables the backup / verification timers
+set -Eeuo pipefail
+
+LOG_DIR=/var/log/conduit
+install -d -m 0750 "$LOG_DIR"
+exec > >(tee -a "$LOG_DIR/bootstrap.log") 2>&1
+
+set -a
+# shellcheck disable=SC1091
+. /etc/conduit/node.env
+set +a
+
+log() { printf '{"ts":"%s","level":"%s","component":"bootstrap","role":"%s","msg":"%s"}\n' "$(date -u +%FT%TZ)" "$1" "$NODE_ROLE" "$2"; }
+
+IMDS_TOKEN=$(curl -fsS -X PUT -H 'X-aws-ec2-metadata-token-ttl-seconds: 300' http://169.254.169.254/latest/api/token)
+imds() { curl -fsS -H "X-aws-ec2-metadata-token: $IMDS_TOKEN" "http://169.254.169.254/latest/meta-data/$1"; }
+INSTANCE_ID=$(imds instance-id)
+
+fail() {
+  log error "$1"
+  if [ "$NODE_ROLE" = "app" ]; then
+    aws autoscaling set-instance-health --instance-id "$INSTANCE_ID" \
+      --health-status Unhealthy --region "$AWS_REGION" || true
+  fi
+  exit 1
+}
+trap 'fail "bootstrap failed at line $LINENO"' ERR
+
+secret() {
+  aws secretsmanager get-secret-value --secret-id "$1" --region "$AWS_REGION" \
+    --query SecretString --output text
+}
+
+start_logging() {
+  local out=/opt/aws/amazon-cloudwatch-agent/etc/conduit.json
+  # shellcheck disable=SC2016  # the single-quoted list is envsubst's own variable list
+  envsubst '$LOG_GROUP_APP $LOG_GROUP_SYSTEM $LOG_GROUP_OPS' \
+    </etc/conduit/cwagent.json.tpl >"$out"
+  /opt/aws/amazon-cloudwatch-agent/bin/amazon-cloudwatch-agent-ctl \
+    -a fetch-config -m ec2 -c "file:$out" -s
+  log info "log shipping started"
+}
+
+bootstrap_app() {
+  local db_json db_user db_pass db_host db_port db_name jwt tmp
+  db_json=$(secret "$DB_APP_SECRET_ARN")
+  db_user=$(jq -r .username <<<"$db_json")
+  db_pass=$(jq -r .password <<<"$db_json")
+  db_host=$(jq -r .host <<<"$db_json")
+  db_port=$(jq -r .port <<<"$db_json")
+  db_name=$(jq -r .dbname <<<"$db_json")
+  jwt=$(secret "$JWT_SECRET_ARN")
+
+  umask 027
+  tmp=$(mktemp /etc/conduit/.app.env.XXXXXX)
+  {
+    echo "NODE_ENV=production"
+    echo "HOST=0.0.0.0"
+    echo "PORT=${APP_PORT}"
+    echo "APP_VERSION=$(cat /opt/conduit/current/VERSION)"
+    echo "DATABASE_URL=postgresql://${db_user}:${db_pass}@${db_host}:${db_port}/${db_name}?schema=public&sslmode=require&connection_limit=${DB_POOL_SIZE:-10}&pool_timeout=10"
+    echo "JWT_SECRET=${jwt}"
+    echo "CORS_ORIGIN=${CORS_ORIGIN:-}"
+    echo "SLOW_QUERY_MS=${SLOW_QUERY_MS:-200}"
+  } >"$tmp"
+  chown root:conduit "$tmp"
+  chmod 0640 "$tmp"
+  mv "$tmp" /etc/conduit/app.env
+
+  systemctl enable --now conduit-api.service
+  log info "service started, waiting for readiness"
+
+  for _ in $(seq 1 90); do
+    if curl -fsS "http://127.0.0.1:${APP_PORT}/health/ready" >/dev/null 2>&1; then
+      log info "ready: release $(cat /opt/conduit/current/VERSION)"
+      return 0
+    fi
+    sleep 2
+  done
+  journalctl -u conduit-api.service -n 30 --no-pager || true
+  fail "readiness gate failed: API did not become ready within 180s"
+}
+
+bootstrap_ops() {
+  systemctl enable --now conduit-db-backup.timer conduit-backup-verify.timer
+  log info "ops node ready: backup + verification timers enabled"
+}
+
+start_logging
+
+case "$NODE_ROLE" in
+  app) bootstrap_app ;;
+  ops) bootstrap_ops ;;
+  *) fail "unknown NODE_ROLE '$NODE_ROLE'" ;;
+esac
