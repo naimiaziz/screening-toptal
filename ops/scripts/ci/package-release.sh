@@ -19,10 +19,12 @@ out="$(mkdir -p "${2:-$REPO_ROOT/dist}" && cd "${2:-$REPO_ROOT/dist}" && pwd)"
 
 log "building frontend ($sha)"
 cd "$REPO_ROOT/apps/frontend"
+# The frontend is locked with bun.lock (no package-lock.json): always install with bun,
+# from npm when it is not on PATH, so the dependency tree is exactly the locked one.
 if command -v bun >/dev/null 2>&1; then
   bun install --frozen-lockfile
 else
-  npm install --no-audit --no-fund
+  npx --yes bun@1 install --frozen-lockfile
 fi
 npx ng build --configuration production
 tar -czf "$out/frontend-$sha.tar.gz" -C dist/angular-conduit/browser .
