@@ -1,5 +1,5 @@
 # One composition used by both environments. Environments differ only in
-# *sizing and safety knobs* (see envs/*/main.tf), never in topology, so staging
+# *sizing and safety knobs* (see config/*.yaml), never in topology, so staging
 # is a faithful rehearsal of production.
 
 locals {
@@ -90,23 +90,23 @@ module "compute" {
   sg_alb_id            = module.network.sg_alb_id
   sg_app_id            = module.network.sg_app_id
   sg_ops_id            = module.network.sg_ops_id
-  ami_id               = var.ami_id
-  release_sha          = var.release_sha
-  app_instance_type    = var.app_instance_type
-  app_min_size         = var.app_min_size
-  app_max_size         = var.app_max_size
-  app_desired_size     = var.app_desired_size
+  api_cpu              = var.api_cpu
+  api_memory           = var.api_memory
+  api_min_tasks        = var.api_min_tasks
+  api_max_tasks        = var.api_max_tasks
+  use_fargate_spot     = var.use_fargate_spot
+  cpu_architecture     = var.cpu_architecture
+  enable_exec          = var.enable_exec
+  container_insights   = var.container_insights
   kms_key_arn          = module.foundation.kms_key_arn
   logs_bucket          = module.foundation.logs_bucket
   log_group_app        = module.foundation.log_group_app
-  log_group_system     = module.foundation.log_group_system
   log_group_ops        = module.foundation.log_group_ops
-  log_group_arns       = module.foundation.log_group_arns
+  log_retention_days   = var.log_retention_days
   alerts_topic_arn     = module.foundation.alerts_topic_arn
   db_app_secret_arn    = module.database.app_secret_arn
   db_master_secret_arn = module.database.master_secret_arn
   dumps_bucket         = module.backup.dumps_bucket
-  artifacts_bucket     = var.artifacts_bucket
   origin_fqdn          = local.origin_fqdn
   route53_zone_id      = var.route53_zone_id
   origin_verify_secret = random_password.origin_verify.result
@@ -149,25 +149,12 @@ module "monitoring" {
   waf_log_group              = module.edge.waf_log_group
   alb_arn_suffix             = module.compute.alb_arn_suffix
   target_group_arn_suffix    = module.compute.target_group_arn_suffix
-  app_asg_name               = module.compute.app_asg_name
-  app_min_size               = var.app_min_size
+  ecs_cluster_name           = module.compute.cluster_name
+  ecs_service_name           = module.compute.service_name
+  api_min_tasks              = var.api_min_tasks
+  container_insights         = var.container_insights
   db_identifier              = module.database.identifier
   cloudfront_distribution_id = module.edge.distribution_id
   waf_web_acl_name           = module.edge.waf_web_acl_name
   rds_connections_alarm      = var.db_connections_alarm
-}
-
-# --- release bookkeeping used by ops/scripts/deploy and runtime scripts ------
-resource "aws_ssm_parameter" "release_current" {
-  name  = "/conduit/${var.environment}/release/current"
-  type  = "String"
-  value = var.release_sha
-  tags  = { Purpose = "deploy-bookkeeping" }
-}
-
-resource "aws_ssm_parameter" "ami_current" {
-  name  = "/conduit/${var.environment}/release/ami"
-  type  = "String"
-  value = var.ami_id
-  tags  = { Purpose = "deploy-bookkeeping" }
 }

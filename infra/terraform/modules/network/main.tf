@@ -1,6 +1,6 @@
 # Network tier: three subnet tiers per AZ.
 #   public  - ALB + NAT gateways only
-#   app     - app/ops nodes, egress via NAT / VPC endpoints, no public IPs
+#   app     - API and tools tasks (Fargate, awsvpc), egress via NAT / VPC endpoints, no public IPs
 #   data    - RDS, no route to the internet at all
 
 data "aws_availability_zones" "available" {
@@ -13,7 +13,7 @@ locals {
   azs        = slice(data.aws_availability_zones.available.names, 0, var.az_count)
   nat_count  = var.single_nat_gateway ? 1 : var.az_count
   region     = data.aws_region.current.region
-  interfaces = var.enable_interface_endpoints ? toset(["ssm", "ssmmessages", "ec2messages", "logs", "monitoring", "secretsmanager", "autoscaling"]) : toset([])
+  interfaces = var.enable_interface_endpoints ? toset(["ecr.api", "ecr.dkr", "ecs", "ssmmessages", "logs", "monitoring", "secretsmanager"]) : toset([])
 }
 
 resource "aws_vpc" "this" {
@@ -223,7 +223,7 @@ resource "aws_security_group" "alb" {
 
 resource "aws_security_group" "app" {
   name_prefix = "${var.name}-app-"
-  description = "App tier: traffic from the ALB only"
+  description = "API tasks: traffic from the ALB only"
   vpc_id      = aws_vpc.this.id
   tags        = { Name = "${var.name}-app" }
   lifecycle {
@@ -233,7 +233,7 @@ resource "aws_security_group" "app" {
 
 resource "aws_security_group" "ops" {
   name_prefix = "${var.name}-ops-"
-  description = "Ops node: no inbound, outbound to AWS APIs and the database"
+  description = "Tools tasks: no inbound, outbound to AWS APIs and the database"
   vpc_id      = aws_vpc.this.id
   tags        = { Name = "${var.name}-ops" }
   lifecycle {
@@ -243,7 +243,7 @@ resource "aws_security_group" "ops" {
 
 resource "aws_security_group" "db" {
   name_prefix = "${var.name}-db-"
-  description = "PostgreSQL: app + ops nodes only"
+  description = "PostgreSQL: API + tools tasks only"
   vpc_id      = aws_vpc.this.id
   tags        = { Name = "${var.name}-db" }
   lifecycle {
@@ -263,7 +263,7 @@ resource "aws_vpc_security_group_ingress_rule" "alb_from_cloudfront" {
 
 resource "aws_vpc_security_group_egress_rule" "alb_to_app" {
   security_group_id            = aws_security_group.alb.id
-  description                  = "Forward to app nodes"
+  description                  = "Forward to API tasks"
   referenced_security_group_id = aws_security_group.app.id
   from_port                    = var.app_port
   to_port                      = var.app_port
@@ -320,7 +320,7 @@ resource "aws_vpc_security_group_egress_rule" "ops_to_db" {
 # DB
 resource "aws_vpc_security_group_ingress_rule" "db_from_app" {
   security_group_id            = aws_security_group.db.id
-  description                  = "From app nodes"
+  description                  = "From API tasks"
   referenced_security_group_id = aws_security_group.app.id
   from_port                    = 5432
   to_port                      = 5432
@@ -329,7 +329,7 @@ resource "aws_vpc_security_group_ingress_rule" "db_from_app" {
 
 resource "aws_vpc_security_group_ingress_rule" "db_from_ops" {
   security_group_id            = aws_security_group.db.id
-  description                  = "From ops node (migrations, backups)"
+  description                  = "From tools tasks (migrations, backups)"
   referenced_security_group_id = aws_security_group.ops.id
   from_port                    = 5432
   to_port                      = 5432

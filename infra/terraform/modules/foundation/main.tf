@@ -71,16 +71,10 @@ resource "aws_kms_alias" "this" {
 }
 
 # ---------------------------------------------------------------------------
-# Central log groups (hosts only buffer; the CloudWatch agent ships everything)
+# Central log groups (containers log to stdout; the awslogs driver ships every line)
 # ---------------------------------------------------------------------------
 resource "aws_cloudwatch_log_group" "app" {
   name              = "/conduit/${var.environment}/app"
-  retention_in_days = var.log_retention_days
-  kms_key_id        = aws_kms_key.this.arn
-}
-
-resource "aws_cloudwatch_log_group" "system" {
-  name              = "/conduit/${var.environment}/system"
   retention_in_days = var.log_retention_days
   kms_key_id        = aws_kms_key.this.arn
 }

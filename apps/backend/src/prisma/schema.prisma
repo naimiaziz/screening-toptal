@@ -6,8 +6,9 @@ datasource db {
 generator client {
   provider        = "prisma-client-js"
   previewFeatures = []
-  // native = CI runner (Ubuntu); rhel-openssl-3.0.x = Amazon Linux 2023 (AMI)
-  binaryTargets   = ["native", "rhel-openssl-3.0.x"]
+  // native = the platform that runs `prisma generate`: the Debian-based Docker build
+  // stage (ops/docker/Dockerfile) for the deployed image, the CI runner or a laptop otherwise.
+  binaryTargets   = ["native"]
 }
 
 model Article {

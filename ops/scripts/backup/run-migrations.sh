@@ -1,30 +1,26 @@
 #!/usr/bin/env bash
 # Apply database migrations for a release (and keep the least-privilege app role in shape).
 #
-#   conduit-migrate <release-sha> [--status]
+#   conduit-migrate [--status]
 #
-# Run by the pipeline through SSM Run Command on the ops node, BEFORE the new
-# application version is rolled out. The release's prisma/ directory (schema +
-# SQL migrations) is fetched from the artifact bucket, so the ops node does not
-# have to be running the new release. Migrations must be backward compatible with
-# the previous release (expand/contract) because old and new nodes overlap during a rolling deploy.
+# Runs as a one-off ECS task from the release's own "tools" image, started by
+# ops/scripts/deploy/deploy.sh BEFORE the new API version is rolled out. The image
+# carries the release's prisma/ directory (schema + SQL migrations) in
+# $CONDUIT_PRISMA_DIR, so a tools image always migrates to exactly its own release.
+# Migrations must be backward compatible with the previous release (expand/contract)
+# because old and new API tasks overlap during a rolling deployment.
 set -Eeuo pipefail
 HERE="$(dirname "$(readlink -f "$0")")"
 # shellcheck source=ops/scripts/backup/lib.sh
 . "$HERE/lib.sh"
 
-sha="${1:?usage: conduit-migrate <release-sha> [--status]}"
-mode="${2:-deploy}"
-: "${ARTIFACTS_BUCKET:?ARTIFACTS_BUCKET is not set}"
-PRISMA="/opt/conduit/prisma-cli/node_modules/.bin/prisma"
-ROLES_SQL="/usr/local/lib/conduit/roles.sql"
+mode="${1:-deploy}"
+PRISMA_DIR="${CONDUIT_PRISMA_DIR:-/opt/conduit/prisma}"
+PRISMA="${PRISMA_BIN:-/opt/conduit/prisma-cli/node_modules/.bin/prisma}"
+ROLES_SQL="${ROLES_SQL:-$HERE/roles.sql}"
+release="${APP_VERSION:-unknown}"
 
-workdir="$(mktemp -d)"
-trap 'rm -rf "$workdir"' EXIT
-
-fetch_verified "s3://$ARTIFACTS_BUCKET/releases/$sha/prisma.tar.gz" "$workdir/prisma.tar.gz"
-tar -xzf "$workdir/prisma.tar.gz" -C "$workdir"
-[ -f "$workdir/prisma/schema.prisma" ] || die "release $sha has no prisma/schema.prisma"
+[ -f "$PRISMA_DIR/schema.prisma" ] || die "no schema at $PRISMA_DIR/schema.prisma"
 
 pg_master_env
 urlenc() { jq -rn --arg v "$1" '$v|@uri'; }
@@ -40,12 +36,12 @@ apply_roles() {
 }
 
 if [ "$mode" = "--status" ]; then
-  "$PRISMA" migrate status --schema "$workdir/prisma/schema.prisma"
+  "$PRISMA" migrate status --schema "$PRISMA_DIR/schema.prisma"
   exit 0
 fi
 
-apply_roles # role must exist before the first app node boots, default privileges before tables are created
-log info "applying migrations for release $sha"
-"$PRISMA" migrate deploy --schema "$workdir/prisma/schema.prisma"
+apply_roles # role must exist before the first API task starts, default privileges before tables are created
+log info "applying migrations for release $release"
+"$PRISMA" migrate deploy --schema "$PRISMA_DIR/schema.prisma"
 apply_roles # explicit grants on whatever the migrations just created
-log info "migrations for $sha applied"
+log info "migrations for release $release applied"

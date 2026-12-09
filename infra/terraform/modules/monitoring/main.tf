@@ -10,7 +10,8 @@ locals {
   ns       = "Conduit/App"
   region   = var.region
   db_id    = var.db_identifier
-  asg      = var.app_asg_name
+  cluster  = var.ecs_cluster_name
+  service  = var.ecs_service_name
   alb      = var.alb_arn_suffix
   tg       = var.target_group_arn_suffix
   app_logs = var.log_group_app
@@ -169,25 +170,25 @@ resource "aws_cloudwatch_metric_alarm" "unhealthy_hosts" {
 }
 
 resource "aws_cloudwatch_metric_alarm" "capacity_low" {
-  alarm_name          = "${var.name}-in-service-below-minimum"
-  alarm_description   = "Fewer in-service app instances than the ASG minimum"
-  namespace           = "AWS/AutoScaling"
-  metric_name         = "GroupInServiceInstances"
+  alarm_name          = "${var.name}-healthy-tasks-below-minimum"
+  alarm_description   = "Fewer healthy API tasks behind the ALB than the service minimum"
+  namespace           = "AWS/ApplicationELB"
+  metric_name         = "HealthyHostCount"
   statistic           = "Minimum"
   period              = 60
   evaluation_periods  = 5
-  threshold           = var.app_min_size
+  threshold           = var.api_min_tasks
   comparison_operator = "LessThanThreshold"
   treat_missing_data  = "breaching"
   alarm_actions       = local.alarm_actions
   ok_actions          = local.alarm_actions
-  dimensions          = { AutoScalingGroupName = local.asg }
+  dimensions          = { LoadBalancer = local.alb, TargetGroup = local.tg }
 }
 
 resource "aws_cloudwatch_metric_alarm" "cpu_high" {
-  alarm_name          = "${var.name}-app-cpu-high"
-  alarm_description   = "Average app CPU > 80% for 15 minutes (scaling is not keeping up or is capped)"
-  namespace           = "AWS/EC2"
+  alarm_name          = "${var.name}-api-cpu-high"
+  alarm_description   = "Average API CPU > 80% for 15 minutes (scaling is not keeping up or is capped)"
+  namespace           = "AWS/ECS"
   metric_name         = "CPUUtilization"
   statistic           = "Average"
   period              = 300
@@ -197,14 +198,14 @@ resource "aws_cloudwatch_metric_alarm" "cpu_high" {
   treat_missing_data  = "notBreaching"
   alarm_actions       = local.alarm_actions
   ok_actions          = local.alarm_actions
-  dimensions          = { AutoScalingGroupName = local.asg }
+  dimensions          = { ClusterName = local.cluster, ServiceName = local.service }
 }
 
 resource "aws_cloudwatch_metric_alarm" "memory_high" {
-  alarm_name          = "${var.name}-app-memory-high"
-  alarm_description   = "Memory used > 85% on the app fleet"
-  namespace           = "CWAgent"
-  metric_name         = "mem_used_percent"
+  alarm_name          = "${var.name}-api-memory-high"
+  alarm_description   = "Average API memory > 85% of the task reservation"
+  namespace           = "AWS/ECS"
+  metric_name         = "MemoryUtilization"
   statistic           = "Average"
   period              = 300
   evaluation_periods  = 3
@@ -213,23 +214,7 @@ resource "aws_cloudwatch_metric_alarm" "memory_high" {
   treat_missing_data  = "notBreaching"
   alarm_actions       = local.alarm_actions
   ok_actions          = local.alarm_actions
-  dimensions          = { AutoScalingGroupName = local.asg }
-}
-
-resource "aws_cloudwatch_metric_alarm" "disk_high" {
-  alarm_name          = "${var.name}-app-disk-high"
-  alarm_description   = "Root volume > 80% used on the app fleet"
-  namespace           = "CWAgent"
-  metric_name         = "disk_used_percent"
-  statistic           = "Maximum"
-  period              = 300
-  evaluation_periods  = 2
-  threshold           = 80
-  comparison_operator = "GreaterThanThreshold"
-  treat_missing_data  = "notBreaching"
-  alarm_actions       = local.alarm_actions
-  ok_actions          = local.alarm_actions
-  dimensions          = { AutoScalingGroupName = local.asg }
+  dimensions          = { ClusterName = local.cluster, ServiceName = local.service }
 }
 
 resource "aws_cloudwatch_metric_alarm" "event_loop_lag" {
@@ -466,27 +451,28 @@ locals {
         query = "SOURCE '${local.app_logs}' | fields route, duration_ms | filter type = \"access\" | stats count(*) as requests, pct(duration_ms, 50) as p50, pct(duration_ms, 95) as p95, pct(duration_ms, 99) as p99 by route | sort p95 desc | limit 15"
       }
     },
-    # --- fleet -----------------------------------------------------------------
+    # --- API tasks -------------------------------------------------------------
     {
       type = "metric", x = 0, y = 14, width = 8, height = 6
       properties = {
-        title = "App fleet - instances", region = local.region, view = "timeSeries", stacked = false, period = 60
-        metrics = [
-          ["AWS/AutoScaling", "GroupInServiceInstances", "AutoScalingGroupName", local.asg, { stat = "Average", label = "in service" }],
-          [".", "GroupDesiredCapacity", ".", ".", { stat = "Average", label = "desired" }],
-          [".", "GroupMaxSize", ".", ".", { stat = "Average", label = "max" }],
-          ["AWS/ApplicationELB", "HealthyHostCount", "LoadBalancer", local.alb, "TargetGroup", local.tg, { stat = "Average", label = "healthy targets" }],
-        ]
+        title = "API tasks", region = local.region, view = "timeSeries", stacked = false, period = 60
+        metrics = concat(
+          [["AWS/ApplicationELB", "HealthyHostCount", "LoadBalancer", local.alb, "TargetGroup", local.tg, { stat = "Average", label = "healthy targets" }]],
+          var.container_insights ? [
+            ["ECS/ContainerInsights", "RunningTaskCount", "ClusterName", local.cluster, "ServiceName", local.service, { stat = "Average", label = "running" }],
+            [".", "DesiredTaskCount", ".", ".", ".", ".", { stat = "Average", label = "desired" }],
+          ] : [],
+        )
       }
     },
     {
       type = "metric", x = 8, y = 14, width = 8, height = 6
       properties = {
-        title = "App fleet - CPU / memory / disk (%)", region = local.region, view = "timeSeries", stacked = false, period = 60
+        title = "API tasks - CPU / memory (% of reservation)", region = local.region, view = "timeSeries", stacked = false, period = 60
         metrics = [
-          ["AWS/EC2", "CPUUtilization", "AutoScalingGroupName", local.asg, { stat = "Average", label = "CPU" }],
-          ["CWAgent", "mem_used_percent", "AutoScalingGroupName", local.asg, { stat = "Average", label = "memory" }],
-          ["CWAgent", "disk_used_percent", "AutoScalingGroupName", local.asg, { stat = "Maximum", label = "disk (max)" }],
+          ["AWS/ECS", "CPUUtilization", "ClusterName", local.cluster, "ServiceName", local.service, { stat = "Average", label = "CPU avg" }],
+          [".", ".", ".", ".", ".", ".", { stat = "Maximum", label = "CPU max" }],
+          [".", "MemoryUtilization", ".", ".", ".", ".", { stat = "Average", label = "memory avg" }],
         ]
       }
     },

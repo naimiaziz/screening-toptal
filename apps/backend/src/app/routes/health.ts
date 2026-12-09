@@ -6,8 +6,8 @@ const router = Router();
 
 /**
  * Liveness: the process is up and the event loop is responsive.
- * Used by the ALB target group + ASG health check (must NOT depend on the DB,
- * otherwise a DB failover would make the ASG recycle every healthy instance).
+ * Used by the ALB target group and the ECS container health check (must NOT depend
+ * on the DB, otherwise a DB failover would make ECS replace every healthy task).
  */
 router.get('/health', (_req: Request, res: Response) => {
   res.status(200).json({ status: 'ok' });

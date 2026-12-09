@@ -117,7 +117,7 @@ const mono = 'Courier New';
   s.addText('Every requirement has a mechanism and a proof', { placeholder: 'title' });
   const reqs = [
     [fa.FaLayerGroup, C.accent3, 'Tiers', 'Edge, application, data and ops tiers, each in its own network layer'],
-    [fa.FaCubes, C.accent4, 'Provisioned as code', 'Terraform for infrastructure, Packer and Ansible for the machine image'],
+    [fa.FaCubes, C.accent4, 'Provisioned as code', 'Terraform for infrastructure, one Dockerfile for the api and tools images'],
     [fa.FaRocket, C.accent2, 'Automated delivery', 'Build, deploy and test on every merge; approval gate before production'],
     [fa.FaTachometerAlt, C.accent5, 'Performance regressions', 'k6 load test compared with a rolling baseline, proven by a self-test'],
     [fa.FaDatabase, C.accent4, 'Backups at least daily', 'PITR, daily AWS Backup, daily pg_dump, weekly automated restore'],
@@ -137,7 +137,7 @@ const mono = 'Courier New';
   }
   s.addNotes(
     'The brief lists eight things. This slide is the map from each requirement to what I built. ' +
-      'Tiers: edge, application, data, plus an operations node. Provisioning: everything is Terraform, with Packer and Ansible baking the machine image. Delivery: a GitHub Actions pipeline that builds once, tests in staging and promotes to production behind an approval. ' +
+      'Tiers: edge, application, data, plus operations jobs that run as short-lived containers. Provisioning: everything is Terraform, and one Dockerfile builds the container images. Delivery: a GitHub Actions pipeline that builds once, tests in staging and promotes to production behind an approval. ' +
       'The bonus item, performance regressions, is a k6 load test whose results are compared with a rolling median of previous runs; I have a self-test that proves the gate catches a slowdown. ' +
       'Backups are layered and, importantly, a restore is tested automatically every week. Logs for every tier go to CloudWatch, and metrics keep their history so bottlenecks can be found after the fact.'
   );
@@ -150,19 +150,19 @@ const mono = 'Courier New';
   s.addNotes(
     'This is the whole system on one page; the next slides zoom in. ' +
       'Left to right: users reach CloudFront with the WAF attached. Static files come from a private S3 bucket; API calls are forwarded to the load balancer, which only accepts traffic from CloudFront and only with a secret header. ' +
-      'Inside the VPC there are three tiers: a public layer with the load balancer and NAT, a private application layer with an Auto Scaling group of identical nodes plus one operations node, and an isolated data layer with PostgreSQL Multi-AZ that has no route to the internet at all. ' +
-      'On the right are the regional services: CloudWatch for logs and metrics, Secrets Manager and KMS, Systems Manager instead of SSH, and the backup layers, which can also be copied to a second region. This account is limited to eu-north-1, so the copies are switched off and every backup stays in that region. Bottom left is the delivery plane that I will cover next. ' +
+      'Inside the VPC there are three tiers: a public layer with the load balancer and NAT, a private application layer with an ECS Fargate service running identical API containers, plus one-off and scheduled Fargate tasks for operations, and an isolated data layer with PostgreSQL Multi-AZ that has no route to the internet at all. ' +
+      'On the right are the regional services: CloudWatch for logs and metrics, Secrets Manager and KMS, ECR for the images, no SSH anywhere, and the backup layers, which can also be copied to a second region. This account is limited to eu-north-1, so the copies are switched off and every backup stays in that region. Bottom left is the delivery plane that I will cover next. ' +
       'The full-resolution PNG and SVG are in the repository if anyone wants to zoom in.'
   );
 
   // ---------------------------------------------------------------- 4 tiers
   s = pres.addSlide({ masterName: 'CONTENT', sectionTitle: 'Overview' });
-  s.addText('Three tiers and one operations node', { placeholder: 'title' });
+  s.addText('Three tiers plus operations jobs', { placeholder: 'title' });
   const tiers = [
     [fa.FaGlobe, C.accent3, 'Edge', 'CloudFront + WAF', ['TLS 1.2+, HTTP/3, security headers', '100 requests / 5 min limit on login', 'SPA from a private S3 bucket'], 'API down? The static site still loads.'],
-    [fa.FaServer, C.accent2, 'Application', 'ALB + Auto Scaling', ['Immutable image, Node 22 + Express', 'Private subnets, 3 AZs, no SSH', '3 to 12 nodes on CPU and load'], 'Bad node: replaced automatically.'],
+    [fa.FaServer, C.accent2, 'Application', 'ALB + ECS Fargate', ['Immutable image, Node 22 + Express', 'Private subnets, 3 AZs, no SSH', '3 to 12 tasks on CPU and load'], 'Bad task: replaced automatically.'],
     [fa.FaDatabase, C.accent4, 'Data', 'PostgreSQL 16', ['Multi-AZ, synchronous standby', 'Isolated subnets, no internet', 'KMS, TLS, least-privilege role'], 'AZ lost: failover in 1 to 2 minutes, no data loss.'],
-    [fa.FaTools, C.text2, 'Operations', 'ASG of one', ['Migrations through SSM', 'Daily pg_dump to S3', 'Weekly restore proof'], 'Node lost: self-heals, users unaffected.'],
+    [fa.FaTools, C.text2, 'Operations', 'Fargate tasks', ['Migration task per deploy', 'Daily pg_dump to S3', 'Weekly restore proof'], 'Job fails: alarm, users unaffected.'],
   ];
   const tw = (W - 2 * M - 3 * 0.25) / 4;
   for (let i = 0; i < tiers.length; i++) {
@@ -179,9 +179,9 @@ const mono = 'Courier New';
   s.addNotes(
     'Four layers, each with its own failure behaviour, which is the part I care most about. ' +
       'Edge: CloudFront and the WAF are the only public entry point; even if the API tier is down, the single page app is still served from S3. ' +
-      'Application: identical nodes built from one machine image, in private subnets across three zones, with no SSH. A failed node is replaced automatically, and losing a whole zone leaves two thirds of the capacity serving. ' +
+      'Application: identical containers from one image, pinned by digest, in private subnets across three zones, with no SSH. A failed task is replaced automatically, and losing a whole zone leaves two thirds of the capacity serving. ' +
       'Data: PostgreSQL with a synchronous standby in another zone; a failover takes a minute or two and loses no data. The subnets have no route to the internet. ' +
-      'The operations node runs migrations, backups and the weekly restore test. It sits in an Auto Scaling group of one so it heals itself, and nothing a user does depends on it.'
+      'Operations jobs, migrations, backups and the weekly restore test, run as Fargate tasks from a tools image; EventBridge Scheduler starts the backups. There is no server to patch, and nothing a user does depends on them.'
   );
 
   // ---------------------------------------------------------------- 5 everything is code
@@ -189,10 +189,10 @@ const mono = 'Courier New';
   s = pres.addSlide({ masterName: 'CONTENT', sectionTitle: 'Build and deliver' });
   s.addText('Everything is code, in four layers', { placeholder: 'title' });
   const layers = [
-    [fa.FaKey, C.text2, 'Bootstrap, once per account', 'State and artifact buckets, GitHub OIDC trust, four pipeline roles', 'infra/terraform/bootstrap'],
-    [fa.FaProjectDiagram, C.accent4, 'Environments', 'Staging and production: the same eight modules, different variables', 'infra/terraform/envs, modules'],
-    [fa.FaCompactDisc, C.accent2, 'Machine image', 'One image per commit: hardening, Node, CloudWatch agent and the release', 'infra/packer, infra/ansible'],
-    [fa.FaPowerOff, C.accent5, 'Boot', 'Role from user data, secrets fetched at boot, healthy only after a readiness check', 'conduit-bootstrap'],
+    [fa.FaKey, C.text2, 'Bootstrap, once per account', 'State and artifact buckets, ECR repositories, GitHub OIDC trust, four pipeline roles', 'infra/terraform/bootstrap'],
+    [fa.FaProjectDiagram, C.accent4, 'Platform, per environment', 'Network, RDS, ALB, ECS cluster, IAM, monitoring: eight modules', 'infra/terraform/envs, modules'],
+    [fa.FaCompactDisc, C.accent2, 'Container images', 'One api and one tools image per commit, non-root, read-only root filesystem', 'ops/docker'],
+    [fa.FaPowerOff, C.accent5, 'Service, per release', 'Task definitions by image digest, ECS service, autoscaling, schedules', 'infra/terraform/service'],
   ];
   for (let i = 0; i < layers.length; i++) {
     const [Icon, col, head, desc, where] = layers[i];
@@ -205,18 +205,18 @@ const mono = 'Courier New';
   }
   s.addNotes(
     'Four layers, so nobody ever clicks in a console. ' +
-      'Bootstrap runs once per AWS account and creates the state bucket, the artifact bucket and the trust relationship with GitHub, so the pipeline never holds long-lived keys. ' +
-      'Staging and production are the same eight Terraform modules with different variables: staging is smaller and can be stopped overnight, production has Multi-AZ, a NAT per zone and deletion protection. ' +
-      'Packer and Ansible bake one machine image per commit: operating system hardening, Node, the CloudWatch agent and the release itself. ' +
-      'At boot a small script reads the role from user data, fetches secrets from Secrets Manager, starts the service and only then lets the node count as healthy, by calling a readiness endpoint that touches the database.'
+      'Bootstrap runs once per AWS account and creates the state bucket, the artifact bucket, the ECR repositories and the trust relationship with GitHub, so the pipeline never holds long-lived keys. ' +
+      'The platform stack is the same eight Terraform modules per environment with different variables: staging is smaller and can be stopped overnight, production has Multi-AZ, a NAT per zone and deletion protection. It changes rarely. ' +
+      'One multi-stage Dockerfile builds two images per commit: the API, and a tools image with the Postgres client, AWS CLI and Prisma for migrations and backups. Both run as a non-root user. ' +
+      'The service stack is small and applied on every release: it points the task definitions at the new image digests. ECS injects secrets from Secrets Manager, and a task only receives traffic after its health check passes.'
   );
 
   // ---------------------------------------------------------------- 6 pipeline
   s = pres.addSlide({ masterName: 'CONTENT', sectionTitle: 'Build and deliver' });
   s.addText('Build once, promote the same artifact', { placeholder: 'title' });
   const stages = [
-    ['Pull request', C.text2, ['Lint, unit tests, bundle budgets', 'Release tarball against real Postgres + Hurl', 'Migration and IaC checks', 'Terraform plan as a comment']],
-    ['Build (main)', C.accent2, ['Package once: API, SPA, migrations', 'SBOM for every release', 'Packer + Ansible bake one image per commit']],
+    ['Pull request', C.text2, ['Lint, unit tests, bundle budgets', 'API image against real Postgres + Hurl', 'Migration and IaC checks', 'Terraform plan as a comment']],
+    ['Build (main)', C.accent2, ['Build api + tools images once', 'Push to ECR, deploy by digest', 'SBOM for every release']],
     ['Staging', C.accent4, ['Migrate, rolling deploy', 'Smoke, Hurl API, Playwright', 'k6 load test and regression gate']],
     ['Production', C.accent6, ['Manual approval', 'RDS snapshot, expand-only migration', 'Rolling deploy, auto-rollback', 'Smoke test, then frontend']],
   ];
@@ -236,8 +236,8 @@ const mono = 'Courier New';
   text(s, 'pipeline banner text', 'If any stage fails, production keeps serving the previous release.', { x: M + 0.3, y: 6.05, w: W - 2 * M - 0.6, h: 0.75, fontSize: 18, bold: true, color: C.background1, valign: 'middle', align: 'center' });
   s.addNotes(
     'The principle is: build once, test the artifact, promote the same bytes. ' +
-      'On a pull request, nothing needs AWS credentials except a read-only Terraform plan. The interesting job is the one that takes the real release tarball, starts it in production mode against a Postgres container as the least-privilege database role, and runs the RealWorld Hurl API suite against it. ' +
-      'On merge to main, the artifacts are built exactly once and a machine image is baked, with an SBOM. Staging then runs migrate, rolling deploy, smoke test, the API suite, browser tests and the load test with the regression gate. ' +
+      'On a pull request, nothing needs AWS credentials except a read-only Terraform plan. The interesting job is the one that takes the real API container image, starts it with a read-only root filesystem against a Postgres container as the least-privilege database role, and runs the RealWorld Hurl API suite against it. ' +
+      'On merge to main, the container images are built exactly once and pushed to ECR with immutable tags, with an SBOM. Staging then runs migrate, rolling deploy, smoke test, the API suite, browser tests and the load test with the regression gate. ' +
       'Production is the same sequence behind a manual approval, with an RDS snapshot first. All of AWS access is via short-lived OIDC credentials, with a separate narrowly scoped role per stage. ' +
       'One script, deploy.sh, performs the rollout for both environments, so what I test in staging is the code path production uses.'
   );
@@ -246,10 +246,10 @@ const mono = 'Courier New';
   s = pres.addSlide({ masterName: 'CONTENT', sectionTitle: 'Build and deliver' });
   s.addText('Zero-downtime rollout, automatic rollback', { placeholder: 'title' });
   const steps = [
-    'Resolve the image for the commit; remember the running release',
+    'Resolve the image digests; remember the running release',
     'Snapshot the database (production)',
-    'Migrate through SSM on the ops node',
-    'Apply: new launch template, instance refresh',
+    'Migrate: one-off Fargate task from the tools image',
+    'Apply the service stack: ECS rolling deployment',
     'Smoke test: 40 samples, every one from the new release',
     'On failure: re-apply the previous image and re-test it',
   ];
@@ -261,8 +261,8 @@ const mono = 'Courier New';
   }
   const stats = [
     ['100%', 'healthy floor: capacity never drops during a deploy', C.accent5],
-    ['200%', 'surge allowed: new nodes start before old ones retire', C.accent4],
-    ['2', 'guard alarms (5xx rate, p99 latency) trigger rollback mid-rollout', C.accent6],
+    ['200%', 'surge allowed: new tasks start before old ones stop', C.accent4],
+    ['2', 'guard alarms (5xx, p99) plus the ECS circuit breaker roll back mid-rollout', C.accent6],
   ];
   for (let i = 0; i < stats.length; i++) {
     const [big, label, col] = stats[i];
@@ -272,9 +272,9 @@ const mono = 'Courier New';
     text(s, `stat label ${i + 1}`, label, { x: 10.7, y: y + 0.15, w: W - M - 10.9, h: 1.25, fontSize: 14, valign: 'middle' });
   }
   s.addNotes(
-    'The rollout is replace-then-retire, using an Auto Scaling instance refresh. The healthy floor is 100 percent and the group may surge to 200, so a new node must pass the boot-time readiness gate and the load balancer health check before an old one is retired. ' +
-      'Two CloudWatch alarms, 5xx rate and p99 latency, are attached to the refresh as rollback triggers, so a bad release is reversed while it is rolling out, before it is everywhere. ' +
-      'Afterwards the smoke test samples forty responses and requires every one to carry the new release in a version header, which proves the rollout really completed. If anything fails, deploy.sh re-applies the previous image, which is recorded in SSM Parameter Store, and tests it again. ' +
+    'The rollout is an ECS rolling deployment. The minimum healthy percent is 100 and the maximum is 200, so a new task must pass its container health check and the load balancer health check before an old one is stopped. ' +
+      'The deployment circuit breaker rolls back tasks that never become healthy, and two CloudWatch alarms, 5xx rate and p99 latency, are attached to the deployment as rollback triggers, so a bad release is reversed while it is rolling out, before it is everywhere. ' +
+      'Afterwards the smoke test samples forty responses and requires every one to carry the new release in a version header, which proves the rollout really completed. If anything fails, deploy.sh re-applies the previous image digests, which are recorded in SSM Parameter Store, and tests it again. ' +
       'Exit code three, rollback also failed, is the only state that needs a human immediately.'
   );
 
@@ -378,7 +378,7 @@ const mono = 'Courier New';
   card(s, 'obs tail card', M, 6.0, 7.7, 0.65, C.text2);
   text(s, 'obs tail command', 'logs.sh production app --errors --since 30m --follow', { x: M + 0.25, y: 6.0, w: 7.2, h: 0.65, fontSize: 14, fontFace: mono, color: C.background1, valign: 'middle' });
   s.addNotes(
-    'The brief says logs must be easily accessible and not just on hosts. Every tier ships to CloudWatch: the application writes one JSON line per request, the agent ships OS and audit logs, the ops node logs its jobs, and the database, CloudFront, WAF and flow logs are exported. ALB access logs go to S3. ' +
+    'The brief says logs must be easily accessible and not just on hosts. Every tier ships to CloudWatch: the application writes one JSON line per request, ECS task and service events are captured by EventBridge, the operations tasks log every job, and the database, CloudFront, WAF and flow logs are exported. ALB access logs go to S3. ' +
       'Any of them can be tailed from a terminal with one script, or queried in Logs Insights with the saved queries Terraform creates, for example the slowest routes, 5xx errors, or tracing a request id. ' +
       'For history: metric filters turn the JSON access log into per-route latency percentiles and error counts, so a bottleneck can be located after the fact. Add host, RDS with Performance Insights, edge, deploy and load-test metrics, one dashboard per environment, and eighteen alarms including anomaly detection on p95 latency. ' +
       'An independent synthetic probe from GitHub also checks the public URL every fifteen minutes, so an outage of monitoring itself is still noticed.'
@@ -402,7 +402,7 @@ const mono = 'Courier New';
   s.addTable(
     [
       [rh('Scenario'), rh('RPO'), rh('RTO')],
-      ['Node lost', '0', '~3 min'],
+      ['Task lost', '0', '~1 min'],
       ['AZ lost', '0', '1 to 2 min'],
       ['Bad release', '0', 'minutes'],
       ['Bad data / migration', 'seconds', '~30 min'],
@@ -416,9 +416,9 @@ const mono = 'Courier New';
   text(s, 'dr caveat', 'Region loss: the rebuild is documented but not yet rehearsed (see runbook).', { x: 7.75, y: 5.35, w: W - M - 8.0, h: 1.25, fontSize: 14, color: C.accent6, bold: true, valign: 'middle' });
   s.addNotes(
     'Backups are layered because they fail for different reasons. RDS point-in-time recovery for bad migrations and accidental deletes, to any second in 35 days. AWS Backup for an independent, vault-locked copy that can also be copied to a second region. A daily logical dump to a versioned, KMS-encrypted S3 bucket, optionally replicated cross-region, which is portable across PostgreSQL versions. The demo account only allows eu-north-1, so cross-region copies are off there; that is one variable, enable_dr_copy, on a normal account. ' +
-      'Nothing else is mutable: the machine images, release artifacts and the single page app are all rebuilt from git. ' +
+      'Nothing else is mutable: the container images, release artifacts and the single page app are all rebuilt from git. ' +
       'The part I would stress is the weekly restore proof: the latest dump is restored into a scratch database on the live instance, checked, and dropped. The metric and alarms treat missing data as failure, so if the job silently stops you still hear about it. ' +
-      'The table on the right is the recovery objectives per scenario. Be upfront: the region-loss rebuild is a documented manual procedure with known gaps, such as copying the machine image into the DR region, and I have not rehearsed it.'
+      'The table on the right is the recovery objectives per scenario. Be upfront: the region-loss rebuild is a documented manual procedure with known gaps, such as replicating the container images into the DR region, and I have not rehearsed it.'
   );
 
   // ---------------------------------------------------------------- 12 security
@@ -453,9 +453,9 @@ const mono = 'Courier New';
   s = pres.addSlide({ masterName: 'CONTENT', sectionTitle: 'Operate and protect' });
   s.addText('Runtime control: scale, stop, start, roll back', { placeholder: 'title' });
   const scaleStats = [
-    ['3 to 12', 'application nodes in production', C.accent2],
+    ['3 to 12', 'API tasks in production', C.accent2],
     ['50%', 'CPU target tracking', C.accent4],
-    ['3000/min', 'requests per node target', C.accent5],
+    ['3000/min', 'requests per task target', C.accent5],
   ];
   for (let i = 0; i < scaleStats.length; i++) {
     const [big, label, col] = scaleStats[i];
@@ -469,10 +469,10 @@ const mono = 'Courier New';
   s.addTable(
     [
       [ch('Script'), ch('What it does')],
-      [cmd('status.sh <env>'), 'Release, nodes, targets, DB, backups, alarms'],
-      [cmd('scale.sh <env> N'), 'Set capacity within min..max'],
+      [cmd('status.sh <env>'), 'Release, tasks, targets, DB, backups, alarms'],
+      [cmd('scale.sh <env> N'), 'Set task count and autoscaling range'],
       [cmd('stop.sh / start.sh'), 'Save money on staging; capacity restored'],
-      [cmd('restart.sh <env>'), 'Rolling replacement without a release'],
+      [cmd('restart.sh <env>'), 'Force a new ECS deployment'],
       [cmd('rollback.sh <env>'), 'Back to the previous release'],
       [cmd('logs.sh <env> <tier>'), 'Tail or query any log group'],
     ],
@@ -480,17 +480,17 @@ const mono = 'Courier New';
   );
   text(s, 'runtime caption', 'Production stop is guarded: it needs an environment flag and an explicit --yes.', { x: 5.1, y: 6.3, w: W - M - 5.1, h: 0.4, fontSize: 14, bold: true, color: C.accent6 });
   s.addNotes(
-    'Normal scaling is automatic: target tracking adds nodes at 50 percent CPU or 3000 requests per minute per node, between three and twelve in production. ' +
-      'For everything else there are scripts in ops/scripts/runtime. Status gives a one-screen summary. Scale sets capacity manually for planned events. Stop and start put staging to sleep overnight, saving the previous capacity in SSM so it comes back exactly as it was. Restart does a rolling replacement without a new release, for example to pick up a rotated secret. Rollback goes to the previous release. Logs tails or queries any log group. ' +
+    'Normal scaling is automatic: target tracking adds tasks at 50 percent CPU or 3000 requests per minute per task, between three and twelve in production. ' +
+      'For everything else there are scripts in ops/scripts/runtime. Status gives a one-screen summary. Scale sets capacity manually for planned events. Stop and start put staging to sleep overnight, saving the previous capacity in SSM so it comes back exactly as it was. Restart forces a new ECS deployment without a new release, for example to pick up a rotated secret. Rollback goes to the previous release. Logs tails or queries any log group. ' +
       'Production stop is deliberately awkward: it requires an environment variable and an explicit flag.'
   );
 
   // ---------------------------------------------------------------- 14 cost
   pres.addSection({ title: 'Decisions' });
   s = pres.addSlide({ masterName: 'CONTENT', sectionTitle: 'Decisions' });
-  s.addText('Cost: about 1,000 USD a month for production', { placeholder: 'title' });
-  const costLabels = ['App nodes (3 x m6i.large)', 'RDS Multi-AZ', 'VPC interface endpoints', 'NAT gateways (3)', 'CloudWatch', 'CloudFront + WAF', 'Backups, S3, KMS, secrets', 'ALB', 'Ops node'];
-  const costValues = [235, 280, 170, 105, 70, 40, 30, 25, 15];
+  s.addText('Cost: about 850 USD a month for production', { placeholder: 'title' });
+  const costLabels = ['API tasks (3 x 1 vCPU / 2 GB)', 'RDS Multi-AZ', 'VPC interface endpoints', 'NAT gateways (3)', 'CloudWatch', 'CloudFront + WAF', 'Backups, S3, KMS, secrets', 'ALB', 'Ops tasks + ECR'];
+  const costValues = [110, 280, 170, 105, 70, 40, 30, 25, 5];
   s.addChart(pres.charts.BAR, [{ name: 'USD per month (approx.)', labels: costLabels, values: costValues }], {
     x: M, y: 1.45, w: 7.9, h: 5.3, barDir: 'bar', barGapWidthPct: 45,
     chartColors: [THEME.colors.accent4],
@@ -505,10 +505,10 @@ const mono = 'Courier New';
   text(s, 'cost levers title', 'Biggest levers', { x: 9.05, y: 1.65, w: W - M - 9.3, h: 0.4, fontSize: 18, bold: true });
   text(s, 'cost levers list', bullets(['Interface endpoints off: about 170 USD less', 'Single NAT gateway', 'Savings Plan on the steady base', 'Stop staging overnight'], { fontSize: 16, paraSpaceAfter: 10 }), { x: 9.05, y: 2.2, w: W - M - 9.3, h: 2.7 });
   card(s, 'cost staging card', 8.8, 5.25, W - M - 8.8, 1.4, C.text2);
-  text(s, 'cost staging text', 'Staging: about 150 to 190 USD a month, less when stopped.', { x: 9.05, y: 5.3, w: W - M - 9.3, h: 1.3, fontSize: 16, bold: true, color: C.background1, valign: 'middle' });
+  text(s, 'cost staging text', 'Staging: about 150 to 170 USD a month, less when stopped.', { x: 9.05, y: 5.3, w: W - M - 9.3, h: 1.3, fontSize: 16, bold: true, color: C.background1, valign: 'middle' });
   s.addNotes(
     'These are order-of-magnitude list-price estimates for an EU region, prepared for eu-west-1 and similar in eu-north-1, from my memory of AWS pricing, not a quote; check them in the AWS Pricing Calculator. ' +
-      'Production lands around nine hundred to a thousand and fifty dollars a month. Compute, the database and the network, meaning NAT gateways and the optional interface endpoints, are about three quarters of it. ' +
+      'Production lands around eight hundred to nine hundred dollars a month. Fargate is priced per task, so right-sized tasks cost less than three always-on EC2 nodes. Compute, the database and the network, meaning NAT gateways and the optional interface endpoints, are about three quarters of it. ' +
       'The interface endpoints are a security versus cost trade-off: they keep management traffic off the internet but cost roughly 170 dollars. It is one variable to turn off. Staging is about a sixth of production and can be stopped overnight.'
   );
 
@@ -519,19 +519,19 @@ const mono = 'Courier New';
   s.addTable(
     [
       [dhd('Decision'), dhd('Why'), dhd('Switch when')],
-      [{ text: 'EC2 + immutable AMIs', options: { bold: true } }, 'One process, fewer moving parts, same rollout semantics', 'Many services: ECS or EKS'],
+      [{ text: 'ECS on Fargate', options: { bold: true } }, 'No servers to patch, images built with plain Docker, native rolling deploys', 'Many services or multi-cloud: EKS + GitOps'],
       [{ text: 'CloudWatch', options: { bold: true } }, 'No extra infrastructure, native alarms and anomaly detection', 'Cost per GB or cross-cloud: Prometheus, Grafana, Loki'],
-      [{ text: 'Instance refresh + guard alarms', options: { bold: true } }, 'Capacity-preserving, automatic rollback, cheap', 'Need percentage canaries: weighted target groups'],
+      [{ text: 'ECS rolling + guard alarms', options: { bold: true } }, 'Capacity-preserving, circuit breaker, automatic rollback', 'Need percentage canaries: weighted target groups'],
       [{ text: 'Expand / contract migrations', options: { bold: true } }, 'Rolling updates and rollbacks stay safe', 'Downtime is acceptable: maintenance window'],
-      [{ text: 'Ops node, no bastion', options: { bold: true } }, 'Jobs run next to the DB, reached only via SSM', 'More jobs: ECS tasks or Lambda'],
+      [{ text: 'Jobs as Fargate tasks', options: { bold: true } }, 'Same image as migrations, no bastion, CI never touches the DB', 'Complex workflows: Step Functions'],
     ],
     { x: M, y: 1.5, w: W - 2 * M, colW: [3.4, 4.9, W - 2 * M - 8.3], rowH: 0.88, fontSize: 14, color: C.text1, border: { type: 'solid', pt: 0.75, color: 'C9D1DA' }, valign: 'middle', objectName: 'decisions table' }
   );
   s.addNotes(
     'The main decisions and the condition that would make me change each. ' +
-      'I chose EC2 with immutable images because the workload is one process; containers would add a registry and a cluster for no gain here, but the rollout semantics are the same and I would move to ECS or EKS with many services. ' +
-      'CloudWatch over Prometheus and Grafana to avoid running monitoring infrastructure; the JSON log contract makes a move mechanical. Instance refresh with guard alarms instead of canaries: it preserves capacity and rolls back automatically, but it does not shift traffic by percentage. ' +
-      'Expand and contract migrations trade a little discipline for safe rollbacks. The ops node avoids a bastion or giving CI database access. ' +
+      'I chose ECS on Fargate: there are no servers to patch, the build is a plain Dockerfile, and ECS gives rolling deploys, a circuit breaker and alarm-based rollback natively. Terraform is split into a platform stack that changes rarely and a small service stack applied per release. With many services I would move to EKS with GitOps. ' +
+      'CloudWatch over Prometheus and Grafana to avoid running monitoring infrastructure; the JSON log contract makes a move mechanical. ECS rolling deploys with guard alarms instead of canaries: it preserves capacity and rolls back automatically, but it does not shift traffic by percentage. ' +
+      'Expand and contract migrations trade a little discipline for safe rollbacks. Running jobs as Fargate tasks avoids a bastion or giving CI database access. ' +
       'Accepted trade-offs documented in the architecture notes: no IAM permission boundary yet, the pull-request plan role can read Terraform state, actions are pinned by version rather than commit SHA, and both environments share one AWS account.'
   );
 
@@ -544,24 +544,24 @@ const mono = 'Courier New';
   text(s, 'proven title', 'Executed here', { x: M + 1.05, y: 1.75, w: half - 1.3, h: 0.5, fontSize: 20, bold: true, valign: 'middle' });
   text(s, 'proven list', bullets([
     'Terraform validate on every root, tflint clean',
-    'ansible-lint, shellcheck, actionlint clean',
-    'Builds, backend lint, 180 of 180 frontend tests',
+    'Read-only plan against the real account',
+    'Both images built and tested against Postgres 16',
     'Performance gate end to end against a mock API',
   ], { fontSize: 18, paraSpaceAfter: 12 }), { x: M + 0.25, y: 2.55, w: half - 0.5, h: 3.3 });
   card(s, 'pending card', M + half + 0.4, 1.5, half, 4.5, C.background2);
   await tile(s, 'pending', fa.FaCloud, M + half + 0.65, 1.7, 0.6, C.accent2);
-  text(s, 'pending title', 'Needs a real AWS account', { x: M + half + 1.45, y: 1.75, w: half - 1.7, h: 0.5, fontSize: 20, bold: true, valign: 'middle' });
+  text(s, 'pending title', 'Not yet run in AWS', { x: M + half + 1.45, y: 1.75, w: half - 1.7, h: 0.5, fontSize: 20, bold: true, valign: 'middle' });
   text(s, 'pending list', bullets([
-    'plan / apply, image bake, a live deploy and rollback',
-    'Hurl and Playwright on a running backend (CI job is ready)',
-    'Lock files committed after the first init',
+    'apply, a live ECS deploy and rollback',
+    'Scheduled backup and restore proof in AWS',
+    'shellcheck, actionlint, hadolint after the Fargate change',
     'Region-loss rebuild rehearsal',
   ], { fontSize: 18, paraSpaceAfter: 12 }), { x: M + half + 0.65, y: 2.55, w: half - 0.5, h: 3.3 });
   card(s, 'next card', M, 6.2, W - 2 * M, 0.65, C.text2);
   text(s, 'next text', 'Next: run end to end in an account, turn on DR copies on an unrestricted account, RDS Proxy, canary stage, pin actions by SHA', { x: M + 0.3, y: 6.2, w: W - 2 * M - 0.6, h: 0.65, fontSize: 14, bold: true, color: C.background1, valign: 'middle' });
   s.addNotes(
-    'I want to be exact about what has been executed. I did not have an AWS account while building this. Everything that can be checked without one has been: Terraform validates for the bootstrap stack and both environments against the real provider schema, tflint is clean, Ansible lint, shellcheck and the workflow linter are clean, the builds and unit tests pass, and the performance gate was run end to end against a mock API. ' +
-      'What has not run: an actual apply, the image bake, a live deployment, rollback or restore, and the Hurl and Playwright suites against a live backend, because the Prisma engine download was blocked in my sandbox. The CI job that exercises the release artifact against Postgres is written to catch that on the first pull request. ' +
+    'I want to be exact about what has been executed. Terraform validates for all four roots, and a read-only plan of the staging platform and the bootstrap stack ran against the real account. Both container images were built and tested end to end against PostgreSQL 16: migration, the least-privilege role, the API on a read-only filesystem, health checks and graceful shutdown. The performance gate was run end to end against a mock API. ' +
+      'What has not run yet: an apply, a live ECS deployment, rollback, the scheduled backup and restore in AWS, and the shell, workflow and Dockerfile linters since the move to Fargate. ' +
       'I expect the first real run to surface a few small issues, mostly IAM details. The scripts are idempotent so fixing and re-running is cheap. The next steps are listed at the bottom.'
   );
 

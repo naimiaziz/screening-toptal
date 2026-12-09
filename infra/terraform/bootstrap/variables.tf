@@ -5,7 +5,7 @@ variable "region" {
 }
 
 variable "dr_region" {
-  description = "Second region the deploy roles may use for backup copies (must match dr_region in envs/*). Empty: primary region only."
+  description = "Second region the deploy roles may use for backup copies (must match dr_region in config/*.yaml). Empty: primary region only."
   type        = string
   default     = ""
 }
@@ -31,4 +31,16 @@ variable "release_retention_days" {
   description = "How long release tarballs are kept in the artifact bucket."
   type        = number
   default     = 180
+}
+
+variable "ecr_repositories" {
+  description = "Container repositories (conduit/<name>): the API service image and the tools image for migrations and backups."
+  type        = list(string)
+  default     = ["api", "tools"]
+}
+
+variable "ecr_keep_images" {
+  description = "Images kept per repository (older releases expire; this is the rollback window)."
+  type        = number
+  default     = 50
 }

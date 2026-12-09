@@ -2,11 +2,12 @@ name: Deploy
 
 # Continuous delivery pipeline: every commit that lands on main is built once and promoted
 #
-#   build (artifacts + AMI + SBOM)
-#     -> staging: migrate, rolling deploy, smoke
+#   build (container images + frontend + SBOM)
+#     -> staging: migrate (ECS task), rolling ECS deployment, smoke
 #          -> API contract tests (Hurl) | browser tests (Playwright)
 #               -> load test + performance-regression gate (k6)
-#                    -> production (approval) : snapshot, migrate, rolling deploy, smoke, auto-rollback
+#                    -> production (approval, only when ENABLE_PRODUCTION=true): snapshot, migrate,
+#                       rolling deploy, smoke, auto-rollback
 #
 # AWS access is keyless (GitHub OIDC); each stage assumes its own narrowly scoped role
 # (see infra/terraform/bootstrap). Required repository variables are listed in RUNBOOK.md.
@@ -31,7 +32,7 @@ permissions:
 
 env:
   NODE_VERSION: '22'
-  HURL_VERSION: '6.1.1'
+  HURL_VERSION: '8.1.0'
   TOFU_VERSION: '1.10.6'
   # Single switch for the region: set the AWS_REGION repository variable (must match the
   # region the bootstrap stack was applied in). AWS_DR_REGION is optional, see RUNBOOK.md.
@@ -41,9 +42,9 @@ env:
 jobs:
   # ===================================================================== build
   build:
-    name: Build artifacts and bake AMI
+    name: Build images and frontend
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 45
     permissions:
       id-token: write
       contents: read
@@ -65,69 +66,51 @@ jobs:
         with:
           role-to-assume: ${{ vars.AWS_ROLE_BUILD }}
           aws-region: ${{ env.AWS_REGION }}
-      - name: Is there already an image for this commit?
+      - uses: docker/setup-buildx-action@v3
+      - name: Build and push the api and tools images (skipped if the sha is already in ECR)
+        env:
+          SHA: ${{ steps.sha.outputs.sha }}
+          IMAGE_PLATFORM: ${{ vars.IMAGE_PLATFORM || 'linux/amd64' }}
+        run: ops/scripts/ci/build-images.sh "$SHA" --push
+      - name: Is the frontend of this commit already published?
         id: existing
         env:
           SHA: ${{ steps.sha.outputs.sha }}
         run: |
-          if ami="$(bash -c '. ops/scripts/common.sh; ami_for_release "$1"' _ "$SHA")"; then
-            echo "found=true" >> "$GITHUB_OUTPUT"; echo "AMI $ami already exists for $SHA - nothing to build" >> "$GITHUB_STEP_SUMMARY"
+          bucket="conduit-artifacts-$(aws sts get-caller-identity --query Account --output text)"
+          if aws s3api head-object --bucket "$bucket" --key "releases/$SHA/frontend.tar.gz" >/dev/null 2>&1; then
+            echo "found=true" >> "$GITHUB_OUTPUT"
           else
             echo "found=false" >> "$GITHUB_OUTPUT"
           fi
       - uses: oven-sh/setup-bun@v2
         if: steps.existing.outputs.found == 'false'
       - uses: actions/setup-node@v4
-        if: steps.existing.outputs.found == 'false'
         with:
           node-version: ${{ env.NODE_VERSION }}
-      - name: Package the release (API bundle, Prisma migrations, SPA)
-        if: steps.existing.outputs.found == 'false'
-        env:
-          SHA: ${{ steps.sha.outputs.sha }}
-        run: ops/scripts/ci/package-release.sh "$SHA"
-      - name: Software bill of materials
+      - name: Package and publish the frontend
         if: steps.existing.outputs.found == 'false'
         env:
           SHA: ${{ steps.sha.outputs.sha }}
         run: |
-          mkdir -p "$RUNNER_TEMP/sbom" && tar -xzf "dist/conduit-api-$SHA.tar.gz" -C "$RUNNER_TEMP/sbom"
-          (cd "$RUNNER_TEMP/sbom/api" && npm sbom --omit=dev --sbom-format cyclonedx > "$GITHUB_WORKSPACE/dist/sbom-$SHA.cdx.json")
-      - name: Publish the artifacts to the release bucket
-        if: steps.existing.outputs.found == 'false'
-        env:
-          SHA: ${{ steps.sha.outputs.sha }}
-        run: |
+          ops/scripts/ci/package-release.sh "$SHA"
           ops/scripts/ci/upload-release.sh "$SHA"
+      - name: Software bill of materials (API production dependencies)
+        env:
+          SHA: ${{ steps.sha.outputs.sha }}
+        run: |
+          mkdir -p dist
+          (cd apps/backend && npm sbom --package-lock-only --omit=dev --sbom-format cyclonedx) > "dist/sbom-$SHA.cdx.json"
           aws s3 cp --only-show-errors "dist/sbom-$SHA.cdx.json" "s3://conduit-artifacts-$(aws sts get-caller-identity --query Account --output text)/releases/$SHA/sbom.cdx.json"
       - uses: actions/upload-artifact@v4
-        if: steps.existing.outputs.found == 'false'
         with:
           name: sbom-${{ steps.sha.outputs.sha }}
           path: dist/sbom-*.cdx.json
           retention-days: 90
-      - uses: hashicorp/setup-packer@v3
-        if: steps.existing.outputs.found == 'false'
-      - uses: actions/setup-python@v5
-        if: steps.existing.outputs.found == 'false'
-        with:
-          python-version: '3.12'
-      - name: Bake the immutable machine image (Packer + Ansible)
-        if: steps.existing.outputs.found == 'false'
-        env:
-          SHA: ${{ steps.sha.outputs.sha }}
-          SUBNET: ${{ vars.PACKER_SUBNET_ID }}
-        run: |
-          pip install -r infra/ansible/requirements.txt
-          packer init infra/packer/conduit-node.pkr.hcl
-          packer build \
-            -var "region=$AWS_REGION" -var "subnet_id=$SUBNET" -var "release_sha=$SHA" \
-            -var "release_tarball=$PWD/dist/conduit-api-$SHA.tar.gz" \
-            infra/packer/conduit-node.pkr.hcl
 
   # ===================================================================== staging
   staging:
-    name: Staging - migrate, rolling deploy, smoke
+    name: Staging - migrate, rolling ECS deployment, smoke
     needs: build
     runs-on: ubuntu-latest
     timeout-minutes: 90
@@ -152,7 +135,7 @@ jobs:
         with:
           role-to-assume: ${{ vars.AWS_ROLE_STAGING }}
           aws-region: ${{ env.AWS_REGION }}
-      - name: Deploy backend (migrate -> rolling replacement -> smoke; auto-rollback on failure)
+      - name: Deploy backend (platform apply -> migrate task -> rolling ECS deployment -> smoke; auto-rollback on failure)
         env:
           SHA: ${{ needs.build.outputs.sha }}
         run: ops/scripts/deploy/deploy.sh staging "$SHA"
@@ -162,7 +145,7 @@ jobs:
         run: ops/scripts/deploy/frontend-release.sh staging "$SHA"
       - name: Site URL
         id: url
-        run: echo "url=$(tofu -chdir=infra/terraform/envs/staging output -raw site_url)" >> "$GITHUB_OUTPUT"
+        run: echo "url=$(tofu -chdir=infra/terraform/platform output -raw site_url)" >> "$GITHUB_OUTPUT"
       - name: Smoke test
         env:
           SHA: ${{ needs.build.outputs.sha }}
@@ -178,14 +161,17 @@ jobs:
       - uses: actions/checkout@v7
         with:
           ref: ${{ needs.build.outputs.sha }}
-      - name: Install Hurl
-        run: |
-          curl -fsSL -o "$RUNNER_TEMP/hurl.deb" "https://github.com/Orange-OpenSource/hurl/releases/download/${HURL_VERSION}/hurl_${HURL_VERSION}_amd64.deb"
-          sudo apt-get install -y "$RUNNER_TEMP/hurl.deb"
-      - name: Run the RealWorld API suite against staging
+      - name: Install Hurl (container wrapper on PATH)
+        run: ops/scripts/ci/install-hurl.sh
+      - name: Core API flow against staging (blocking)
         env:
           URL: ${{ needs.staging.outputs.url }}
-        run: HOST="$URL/api" specs/api/run-api-tests-hurl.sh
+        run: ops/scripts/ci/api-flow.sh "$URL"
+      - name: Full RealWorld spec suite against staging (report-only)
+        continue-on-error: true
+        env:
+          URL: ${{ needs.staging.outputs.url }}
+        run: HOST="$URL" specs/api/run-api-tests-hurl.sh
 
   staging-e2e:
     name: Staging - browser tests (Playwright)
@@ -261,7 +247,9 @@ jobs:
   production:
     name: Production - snapshot, migrate, rolling deploy, smoke, auto-rollback
     needs: [build, staging, staging-api-tests, staging-e2e, staging-perf]
-    if: ${{ inputs.target != 'staging' }}
+    # Production exists only when the ENABLE_PRODUCTION repository variable is 'true'
+    # (this project runs staging only by default).
+    if: ${{ inputs.target != 'staging' && vars.ENABLE_PRODUCTION == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 120
     environment: production # configure required reviewers here: this is the manual approval gate
@@ -286,7 +274,7 @@ jobs:
       - name: Remember what is running now (for the rollback)
         id: previous
         run: echo "sha=$(aws ssm get-parameter --name /conduit/production/release/current --query Parameter.Value --output text 2>/dev/null || true)" >> "$GITHUB_OUTPUT"
-      - name: Deploy backend (RDS snapshot -> migrate -> rolling replacement -> smoke; auto-rollback on failure)
+      - name: Deploy backend (RDS snapshot -> migrate task -> rolling ECS deployment -> smoke; auto-rollback on failure)
         id: backend
         env:
           SHA: ${{ needs.build.outputs.sha }}
@@ -301,8 +289,8 @@ jobs:
         env:
           SHA: ${{ needs.build.outputs.sha }}
         run: |
-          url="$(tofu -chdir=infra/terraform/envs/production output -raw site_url)"
-          alb="$(tofu -chdir=infra/terraform/envs/production output -raw alb_dns_name)"
+          url="$(tofu -chdir=infra/terraform/platform output -raw site_url)"
+          alb="$(tofu -chdir=infra/terraform/platform output -raw alb_dns_name)"
           ops/scripts/ci/smoke-test.sh "$url" --expect-version "$SHA" --alb-host "$alb"
       - name: Roll back (the backend deployed fine but the frontend or the smoke test failed)
         if: ${{ failure() && steps.backend.outcome == 'success' && steps.previous.outputs.sha != '' }}

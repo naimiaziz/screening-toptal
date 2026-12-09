@@ -27,4 +27,8 @@ export const config = {
   slowQueryMs: Number(process.env.SLOW_QUERY_MS || 200),
   runtimeMetricsIntervalMs: Number(process.env.RUNTIME_METRICS_INTERVAL_MS || 60000),
   shutdownGraceMs: Number(process.env.SHUTDOWN_GRACE_MS || 25000),
+  // Upstream public-demo anti-spam: anonymous lists (articles, tags, comments) only show
+  // content of users flagged `demo` (plus the caller's own). Off by default so a fresh
+  // deployment behaves like the RealWorld spec; set DEMO_CONTENT_ONLY=true to restore.
+  demoContentOnly: process.env.DEMO_CONTENT_ONLY === 'true',
 };

@@ -6,9 +6,9 @@
 #   ops/scripts/runtime/logs.sh <env> <source> [--since 1h] [--follow] [--errors] [--slow] [--filter '<pattern>']
 #   ops/scripts/runtime/logs.sh <env> insights '<Logs Insights query>' [--since 1h]
 #
-# sources:  app        API (access + runtime + slow_query JSON lines, all instances)
-#           system     OS: messages, audit, cloud-init, user-data
-#           ops        migrations, backups, restore verification
+# sources:  app        API (access + runtime + slow_query JSON lines, all tasks)
+#           ecs        ECS task / service / deployment events (why a task stopped)
+#           ops        migrations, backups, restore verification (tools tasks)
 #           db         PostgreSQL server log (RDS)
 #           cloudfront CDN access log
 #           waf        WAF decisions (blocked / counted requests)
@@ -49,13 +49,13 @@ done
 group_for() {
   case "$1" in
     app) echo "/conduit/$env/app" ;;
-    system) echo "/conduit/$env/system" ;;
+    ecs) echo "/aws/events/conduit/$env/ecs" ;;
     ops) echo "/conduit/$env/ops" ;;
     db) echo "/aws/rds/instance/$(db_identifier "$env")/postgresql" ;;
     cloudfront) echo "/conduit/$env/cloudfront" ;;
     waf) echo "aws-waf-logs-conduit-$env" ;;
     flow) echo "/conduit/$env/vpc-flow" ;;
-    *) die "unknown source '$1' (app|system|ops|db|cloudfront|waf|flow|insights)" 2 ;;
+    *) die "unknown source '$1' (app|ecs|ops|db|cloudfront|waf|flow|insights)" 2 ;;
   esac
 }
 

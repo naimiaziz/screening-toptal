@@ -33,8 +33,9 @@ require_env() {
 account_id() { aws sts get-caller-identity --query Account --output text; }
 
 # Naming conventions shared with infra/terraform (modules/platform: name = conduit-<env>)
-asg_app() { echo "conduit-$1-app"; }
-asg_ops() { echo "conduit-$1-ops"; }
+ecs_cluster() { echo "conduit-$1"; }
+ecs_service() { echo "conduit-$1-api"; }
+tools_family() { echo "conduit-$1-tools"; }
 db_identifier() { echo "conduit-$1-pg"; }
 log_group() { echo "/conduit/$1/$2"; }
 
@@ -49,13 +50,42 @@ ssm_value() { # parameter-name -> value or empty
   aws ssm get-parameter --name "$1" --query Parameter.Value --output text 2>/dev/null || true
 }
 
-ami_for_release() { # sha
-  local ami
-  ami="$(aws ec2 describe-images --owners self \
-    --filters "Name=tag:Project,Values=conduit" "Name=tag:Release,Values=$1" "Name=state,Values=available" \
-    --query 'sort_by(Images,&CreationDate)[-1].ImageId' --output text)"
-  [ -n "$ami" ] && [ "$ami" != "None" ] || return 1
-  echo "$ami"
+ecr_registry() { echo "$(account_id).dkr.ecr.$AWS_REGION.amazonaws.com"; }
+
+# Image of a release, pinned by digest: <registry>/conduit/<name>@sha256:...
+# Images are tagged with the git sha in immutable repositories (infra/terraform/bootstrap).
+image_for_release() { # name(api|tools) sha
+  local digest
+  digest="$(aws ecr describe-images --repository-name "conduit/$1" --image-ids "imageTag=$2" \
+    --query 'imageDetails[0].imageDigest' --output text 2>/dev/null)" || return 1
+  [ -n "$digest" ] && [ "$digest" != "None" ] || return 1
+  echo "$(ecr_registry)/conduit/$1@$digest"
+}
+
+# sha256sum (Linux) or shasum -a 256 (macOS); same output format.
+sha256_of() {
+  if command -v sha256sum >/dev/null 2>&1; then sha256sum "$@"; else shasum -a 256 "$@"; fi
+}
+
+# Portable timestamp -> epoch seconds: ISO-8601 as printed by the AWS CLI
+# (UTC, optional fraction, "Z" or "+00:00") or a plain epoch number.
+to_epoch() {
+  case "$1" in
+    '' | *[!0-9.]*) ;;
+    *) echo "${1%.*}"; return ;;
+  esac
+  jq -rn --arg d "$1" '$d | sub("\\.[0-9]+"; "") | sub("\\+00:00$"; "Z") | fromdateiso8601'
+}
+
+# Portable "N units ago" in ISO-8601 UTC (GNU date on Linux/CI, BSD date on macOS).
+iso_ago() { # amount unit(days|hours|minutes)
+  if date -u -d "1 day ago" +%s >/dev/null 2>&1; then
+    date -u -d "$1 $2 ago" +%FT%TZ
+  else
+    local flag
+    case "$2" in days) flag=d ;; hours) flag=H ;; minutes) flag=M ;; *) die "iso_ago: bad unit $2" 2 ;; esac
+    date -u -v-"$1$flag" +%FT%TZ
+  fi
 }
 
 publish_metric() { # namespace metric-name value environment

@@ -23,11 +23,13 @@ variable "sg_alb_id" {
 }
 
 variable "sg_app_id" {
-  type = string
+  description = "Security group of the API tasks."
+  type        = string
 }
 
 variable "sg_ops_id" {
-  type = string
+  description = "Security group of the tools tasks (migrations, backups)."
+  type        = string
 }
 
 variable "app_port" {
@@ -35,52 +37,51 @@ variable "app_port" {
   default = 3000
 }
 
-variable "ami_id" {
-  description = "AMI baked by Packer + Ansible for this release."
-  type        = string
+# --- API service sizing (consumed by infra/terraform/service) ---------------------
+variable "api_cpu" {
+  description = "Fargate CPU units per API task (256 = 0.25 vCPU)."
+  type        = number
 }
 
-variable "release_sha" {
-  description = "Git SHA of the deployed release (tag only; the AMI is the real artifact)."
-  type        = string
-  default     = "unknown"
+variable "api_memory" {
+  description = "Fargate memory (MiB) per API task."
+  type        = number
 }
 
-variable "app_instance_type" {
-  type = string
+variable "api_min_tasks" {
+  type = number
 }
 
-variable "ops_instance_type" {
-  type    = string
-  default = "t3.small"
+variable "api_max_tasks" {
+  type = number
 }
 
-variable "ops_enabled" {
-  description = "Run the ops node (migrations, backups, restore verification)."
+variable "use_fargate_spot" {
+  description = "Run the API on Fargate Spot (about 70% cheaper, can be interrupted with 2 minutes notice). Staging only."
   type        = bool
-  default     = true
+  default     = false
 }
 
-variable "root_volume_gb" {
-  type    = number
-  default = 20
+variable "cpu_architecture" {
+  description = "X86_64 or ARM64 (Graviton, about 20% cheaper). Images must be built for the same platform."
+  type        = string
+  default     = "X86_64"
+  validation {
+    condition     = contains(["X86_64", "ARM64"], var.cpu_architecture)
+    error_message = "cpu_architecture must be X86_64 or ARM64."
+  }
 }
 
-variable "ops_volume_gb" {
-  type    = number
-  default = 30
+variable "enable_exec" {
+  description = "Allow ECS Exec (interactive shell into a running task, audited through SSM)."
+  type        = bool
+  default     = false
 }
 
-variable "app_min_size" {
-  type = number
-}
-
-variable "app_max_size" {
-  type = number
-}
-
-variable "app_desired_size" {
-  type = number
+variable "container_insights" {
+  description = "ECS Container Insights (per-task metrics; extra CloudWatch cost)."
+  type        = bool
+  default     = false
 }
 
 variable "target_cpu_percent" {
@@ -88,8 +89,8 @@ variable "target_cpu_percent" {
   default = 50
 }
 
-variable "target_requests_per_instance" {
-  description = "Target ALB requests per instance per minute for target tracking."
+variable "target_requests_per_task" {
+  description = "Target ALB requests per task per minute for target tracking."
   type        = number
   default     = 3000
 }
@@ -99,6 +100,7 @@ variable "latency_p99_threshold_seconds" {
   default = 1.5
 }
 
+# --- wiring --------------------------------------------------------------------
 variable "kms_key_arn" {
   type = string
 }
@@ -112,16 +114,13 @@ variable "log_group_app" {
   type = string
 }
 
-variable "log_group_system" {
-  type = string
-}
-
 variable "log_group_ops" {
   type = string
 }
 
-variable "log_group_arns" {
-  type = list(string)
+variable "log_retention_days" {
+  type    = number
+  default = 90
 }
 
 variable "alerts_topic_arn" {
@@ -138,11 +137,6 @@ variable "db_master_secret_arn" {
 
 variable "dumps_bucket" {
   description = "S3 bucket for logical database dumps (modules/backup)."
-  type        = string
-}
-
-variable "artifacts_bucket" {
-  description = "Shared release-artifact bucket (bootstrap)."
   type        = string
 }
 

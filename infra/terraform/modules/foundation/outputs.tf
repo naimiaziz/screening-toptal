@@ -20,10 +20,6 @@ output "log_group_app" {
   value = aws_cloudwatch_log_group.app.name
 }
 
-output "log_group_system" {
-  value = aws_cloudwatch_log_group.system.name
-}
-
 output "log_group_ops" {
   value = aws_cloudwatch_log_group.ops.name
 }
@@ -31,7 +27,6 @@ output "log_group_ops" {
 output "log_group_arns" {
   value = [
     aws_cloudwatch_log_group.app.arn,
-    aws_cloudwatch_log_group.system.arn,
     aws_cloudwatch_log_group.ops.arn,
   ]
 }

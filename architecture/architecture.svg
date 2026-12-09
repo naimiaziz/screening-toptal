@@ -11,7 +11,7 @@
   <marker id="arrO" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
     <path d="M0,0 L10,5 L0,10 z" fill="#E65100"/></marker>
 </defs><rect width="1700" height="1010" fill="#FFFFFF"/><text x="40" y="44" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="26" font-weight="800" fill="#1F2933" text-anchor="start">Conduit on AWS: scalable, secure, continuously delivered</text>
-<text x="40" y="68" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="13.5" font-weight="400" fill="#52606D" text-anchor="start">Three tiers (edge / application / data) in one VPC across 3 Availability Zones. Everything is code: Terraform + Packer + Ansible.</text>
+<text x="40" y="68" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="13.5" font-weight="400" fill="#52606D" text-anchor="start">Three tiers (edge / application / data) in one VPC across 3 Availability Zones. Everything is code: Terraform + one Dockerfile.</text>
 <rect x="40" y="170" width="150" height="64" rx="10" fill="#FAFAFA" stroke="#90A4AE" stroke-width="1.6"/>
 <text x="115.0" y="192" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="14" font-weight="700" fill="#1F2933" text-anchor="middle">Browser</text>
 <text x="115.0" y="211.0" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="11.5" font-weight="400" fill="#52606D" text-anchor="middle">HTTPS only</text>
@@ -57,12 +57,12 @@
 <rect x="906" y="176" width="168" height="96" rx="10" fill="#FAFAFA" stroke="#90A4AE" stroke-width="1.6"/>
 <text x="990.0" y="198" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="14" font-weight="700" fill="#1F2933" text-anchor="middle">NAT gateway x3</text>
 <text x="990.0" y="217.0" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="11.5" font-weight="400" fill="#52606D" text-anchor="middle">one per AZ (prod)</text>
-<text x="990.0" y="232.0" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="11.5" font-weight="400" fill="#52606D" text-anchor="middle">outbound only: OS</text>
-<text x="990.0" y="247.0" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="11.5" font-weight="400" fill="#52606D" text-anchor="middle">updates, AWS APIs</text>
+<text x="990.0" y="232.0" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="11.5" font-weight="400" fill="#52606D" text-anchor="middle">outbound only:</text>
+<text x="990.0" y="247.0" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="11.5" font-weight="400" fill="#52606D" text-anchor="middle">AWS APIs, Docker Hub</text>
 <rect x="1094" y="176" width="158" height="96" rx="10" fill="#FAFAFA" stroke="#90A4AE" stroke-width="1.6"/>
 <text x="1173.0" y="198" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="14" font-weight="700" fill="#1F2933" text-anchor="middle">VPC endpoints</text>
-<text x="1173.0" y="217.0" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="11.5" font-weight="400" fill="#52606D" text-anchor="middle">S3 gateway +</text>
-<text x="1173.0" y="232.0" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="11.5" font-weight="400" fill="#52606D" text-anchor="middle">SSM, Logs, Secrets,</text>
+<text x="1173.0" y="217.0" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="11.5" font-weight="400" fill="#52606D" text-anchor="middle">S3 gateway + ECR,</text>
+<text x="1173.0" y="232.0" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="11.5" font-weight="400" fill="#52606D" text-anchor="middle">ECS, Logs, Secrets,</text>
 <text x="1173.0" y="247.0" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="11.5" font-weight="400" fill="#52606D" text-anchor="middle">Monitoring (interface)</text>
 <path d="M518,230 L632,230" fill="none" stroke="#5E35B1" stroke-width="1.8" marker-end="url(#arrP)"/>
 <text x="575" y="220" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="11" fill="#5E35B1" text-anchor="middle" paint-order="stroke" stroke="#ffffff" stroke-width="4" stroke-linejoin="round">/api/*</text>
@@ -70,35 +70,35 @@
 <text x="1256" y="330" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="13" font-weight="700" fill="#E65100" text-anchor="end">TIER 2 - APPLICATION  (private subnets, no public IPs, no SSH)</text>
 <rect x="630" y="340" width="620" height="160" rx="12" fill="#FFF3E0" stroke="#E65100" stroke-width="1.6"/>
 <text x="940.0" y="362" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="14" font-weight="700" fill="#1F2933" text-anchor="middle"></text>
-<text x="645" y="362" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="12" font-weight="700" fill="#E65100" text-anchor="start">App Auto Scaling Group: immutable AMI, 3 to 12 nodes, scales on CPU + requests/target</text>
+<text x="645" y="362" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="12" font-weight="700" fill="#E65100" text-anchor="start">ECS Fargate service: image by digest, 2 to 12 tasks, scales on CPU + requests/target</text>
 <rect x="648" y="378" width="182" height="112" rx="10" fill="#FFF3E0" stroke="#E65100" stroke-width="1.6"/>
-<text x="739.0" y="399" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="13" font-weight="700" fill="#1F2933" text-anchor="middle">app node - AZ a</text>
+<text x="739.0" y="399" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="13" font-weight="700" fill="#1F2933" text-anchor="middle">API task - AZ a</text>
 <text x="739.0" y="417.5" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="11" font-weight="400" fill="#52606D" text-anchor="middle">Node 22 + Express API</text>
-<text x="739.0" y="432.0" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="11" font-weight="400" fill="#52606D" text-anchor="middle">systemd, hardened unit</text>
+<text x="739.0" y="432.0" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="11" font-weight="400" fill="#52606D" text-anchor="middle">non-root, read-only rootfs</text>
 <text x="739.0" y="446.5" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="11" font-weight="400" fill="#52606D" text-anchor="middle">JSON logs -&gt; CloudWatch</text>
-<text x="739.0" y="461.0" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="11" font-weight="400" fill="#52606D" text-anchor="middle">IMDSv2, SSM-only access</text>
+<text x="739.0" y="461.0" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="11" font-weight="400" fill="#52606D" text-anchor="middle">secrets injected by ECS</text>
 <rect x="846" y="378" width="182" height="112" rx="10" fill="#FFF3E0" stroke="#E65100" stroke-width="1.6"/>
-<text x="937.0" y="399" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="13" font-weight="700" fill="#1F2933" text-anchor="middle">app node - AZ b</text>
+<text x="937.0" y="399" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="13" font-weight="700" fill="#1F2933" text-anchor="middle">API task - AZ b</text>
 <text x="937.0" y="417.5" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="11" font-weight="400" fill="#52606D" text-anchor="middle">Node 22 + Express API</text>
-<text x="937.0" y="432.0" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="11" font-weight="400" fill="#52606D" text-anchor="middle">systemd, hardened unit</text>
+<text x="937.0" y="432.0" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="11" font-weight="400" fill="#52606D" text-anchor="middle">non-root, read-only rootfs</text>
 <text x="937.0" y="446.5" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="11" font-weight="400" fill="#52606D" text-anchor="middle">JSON logs -&gt; CloudWatch</text>
-<text x="937.0" y="461.0" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="11" font-weight="400" fill="#52606D" text-anchor="middle">IMDSv2, SSM-only access</text>
+<text x="937.0" y="461.0" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="11" font-weight="400" fill="#52606D" text-anchor="middle">secrets injected by ECS</text>
 <rect x="1044" y="378" width="182" height="112" rx="10" fill="#FFF3E0" stroke="#E65100" stroke-width="1.6"/>
-<text x="1135.0" y="399" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="13" font-weight="700" fill="#1F2933" text-anchor="middle">app node - AZ c</text>
+<text x="1135.0" y="399" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="13" font-weight="700" fill="#1F2933" text-anchor="middle">API task - AZ c</text>
 <text x="1135.0" y="417.5" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="11" font-weight="400" fill="#52606D" text-anchor="middle">Node 22 + Express API</text>
-<text x="1135.0" y="432.0" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="11" font-weight="400" fill="#52606D" text-anchor="middle">systemd, hardened unit</text>
+<text x="1135.0" y="432.0" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="11" font-weight="400" fill="#52606D" text-anchor="middle">non-root, read-only rootfs</text>
 <text x="1135.0" y="446.5" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="11" font-weight="400" fill="#52606D" text-anchor="middle">JSON logs -&gt; CloudWatch</text>
-<text x="1135.0" y="461.0" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="11" font-weight="400" fill="#52606D" text-anchor="middle">IMDSv2, SSM-only access</text>
+<text x="1135.0" y="461.0" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="11" font-weight="400" fill="#52606D" text-anchor="middle">secrets injected by ECS</text>
 <rect x="630" y="520" width="250" height="100" rx="10" fill="#FFF3E0" stroke="#E65100" stroke-width="1.6"/>
-<text x="755.0" y="541" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="13" font-weight="700" fill="#1F2933" text-anchor="middle">ops node (ASG of 1)</text>
-<text x="755.0" y="559.5" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="11" font-weight="400" fill="#52606D" text-anchor="middle">self-healing; migrations, daily</text>
-<text x="755.0" y="574.0" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="11" font-weight="400" fill="#52606D" text-anchor="middle">pg_dump, weekly restore test;</text>
-<text x="755.0" y="588.5" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="11" font-weight="400" fill="#52606D" text-anchor="middle">reached only via SSM</text>
+<text x="755.0" y="541" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="13" font-weight="700" fill="#1F2933" text-anchor="middle">tools tasks (Fargate)</text>
+<text x="755.0" y="559.5" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="11" font-weight="400" fill="#52606D" text-anchor="middle">one-off migrate; daily pg_dump</text>
+<text x="755.0" y="574.0" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="11" font-weight="400" fill="#52606D" text-anchor="middle">+ weekly restore test via</text>
+<text x="755.0" y="588.5" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="11" font-weight="400" fill="#52606D" text-anchor="middle">EventBridge Scheduler</text>
 <rect x="1000" y="520" width="250" height="100" rx="10" fill="#E8F5E9" stroke="#2E7D32" stroke-width="1.6"/>
 <text x="1125.0" y="541" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="13" font-weight="700" fill="#1F2933" text-anchor="middle">Rolling deployment</text>
-<text x="1125.0" y="559.5" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="11" font-weight="400" fill="#52606D" text-anchor="middle">instance refresh, 100% healthy</text>
-<text x="1125.0" y="574.0" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="11" font-weight="400" fill="#52606D" text-anchor="middle">floor, readiness gate, auto-</text>
-<text x="1125.0" y="588.5" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="11" font-weight="400" fill="#52606D" text-anchor="middle">rollback on 5xx / p99 alarms</text>
+<text x="1125.0" y="559.5" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="11" font-weight="400" fill="#52606D" text-anchor="middle">ECS rolling, 100% healthy floor,</text>
+<text x="1125.0" y="574.0" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="11" font-weight="400" fill="#52606D" text-anchor="middle">circuit breaker + auto-rollback</text>
+<text x="1125.0" y="588.5" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="11" font-weight="400" fill="#52606D" text-anchor="middle">on 5xx / p99 alarms</text>
 <path d="M757,272 L757,340" fill="none" stroke="#E65100" stroke-width="1.8" marker-end="url(#arrO)"/>
 <text x="805" y="304" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="11" fill="#E65100" text-anchor="middle" paint-order="stroke" stroke="#ffffff" stroke-width="4" stroke-linejoin="round">HTTP :3000</text>
 <rect x="610" y="660" width="660" height="270" rx="14" fill="#E3F2FD" fill-opacity="0.55" stroke="#1565C0" stroke-width="1.5" stroke-dasharray="7 5"/>
@@ -137,11 +137,12 @@
 <text x="1500.0" y="367.5" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="11" font-weight="400" fill="#52606D" text-anchor="middle">RDS master (managed), app DB, JWT</text>
 <text x="1500.0" y="382.0" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="11" font-weight="400" fill="#52606D" text-anchor="middle">one CMK per environment</text>
 <rect x="1350" y="412" width="300" height="64" rx="10" fill="#FFEBEE" stroke="#C62828" stroke-width="1.6"/>
-<text x="1500.0" y="433" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="13" font-weight="700" fill="#1F2933" text-anchor="middle">Systems Manager</text>
-<text x="1500.0" y="451.5" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="11" font-weight="400" fill="#52606D" text-anchor="middle">Session Manager (no SSH), Run Command</text>
+<text x="1500.0" y="433" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="13" font-weight="700" fill="#1F2933" text-anchor="middle">ECR + SSM</text>
+<text x="1500.0" y="451.5" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="11" font-weight="400" fill="#52606D" text-anchor="middle">immutable images, scan on push;</text>
+<text x="1500.0" y="466.0" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="11" font-weight="400" fill="#52606D" text-anchor="middle">ECS Exec, release parameters</text>
 <rect x="1350" y="488" width="300" height="56" rx="10" fill="#E3F2FD" stroke="#1565C0" stroke-width="1.6"/>
 <text x="1500.0" y="508.5" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="12.5" font-weight="700" fill="#1F2933" text-anchor="middle">S3: artifacts (versioned)</text>
-<text x="1500.0" y="527.0" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="11" font-weight="400" fill="#52606D" text-anchor="middle">release tarballs, SBOMs, perf baselines</text>
+<text x="1500.0" y="527.0" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="11" font-weight="400" fill="#52606D" text-anchor="middle">frontend builds, SBOMs, perf baselines</text>
 <path d="M1250,440 L1310,440 L1310,186 L1350,186" fill="none" stroke="#2E7D32" stroke-width="1.8" stroke-dasharray="5 4" marker-end="url(#arrG)"/>
 <text x="1302" y="330" transform="rotate(-90 1302 330)" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="11" fill="#2E7D32" text-anchor="middle" paint-order="stroke" stroke="#ffffff" stroke-width="4" stroke-linejoin="round">logs + metrics</text>
 <path d="M1500,230 L1500,244" fill="none" stroke="#2E7D32" stroke-width="1.8" marker-end="url(#arrG)"/>
@@ -155,7 +156,7 @@
 <text x="1500.0" y="749.5" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="11" font-weight="400" fill="#52606D" text-anchor="middle">daily 35 d + monthly 365 d, vault lock</text>
 <rect x="1350" y="794" width="300" height="72" rx="10" fill="#E3F2FD" stroke="#1565C0" stroke-width="1.6"/>
 <text x="1500.0" y="815" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="13" font-weight="700" fill="#1F2933" text-anchor="middle">S3 logical dumps (pg_dump)</text>
-<text x="1500.0" y="833.5" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="11" font-weight="400" fill="#52606D" text-anchor="middle">daily from the ops node, SSE-KMS,</text>
+<text x="1500.0" y="833.5" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="11" font-weight="400" fill="#52606D" text-anchor="middle">daily Fargate task, SSE-KMS,</text>
 <text x="1500.0" y="848.0" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="11" font-weight="400" fill="#52606D" text-anchor="middle">versioned; weekly restore test</text>
 <rect x="1350" y="878" width="300" height="56" rx="10" fill="#FFFDE7" stroke="#F9A825" stroke-width="1.6"/>
 <text x="1500.0" y="898.5" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="12.5" font-weight="700" fill="#1F2933" text-anchor="middle">DR region (optional): vault copy + S3 replica</text>
@@ -171,10 +172,10 @@
 <text x="410.0" y="650.5" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="11" font-weight="400" fill="#52606D" text-anchor="middle">OIDC -&gt; short-lived AWS roles</text>
 <text x="410.0" y="665.0" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="11" font-weight="400" fill="#52606D" text-anchor="middle">no stored credentials</text>
 <rect x="60" y="707" width="220" height="96" rx="10" fill="#F3F4F6" stroke="#37474F" stroke-width="1.6"/>
-<text x="170.0" y="728" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="13" font-weight="700" fill="#1F2933" text-anchor="middle">Packer + Ansible</text>
-<text x="170.0" y="746.5" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="11" font-weight="400" fill="#52606D" text-anchor="middle">bake ONE immutable AMI</text>
-<text x="170.0" y="761.0" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="11" font-weight="400" fill="#52606D" text-anchor="middle">per commit: OS hardening,</text>
-<text x="170.0" y="775.5" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="11" font-weight="400" fill="#52606D" text-anchor="middle">Node, agent, release</text>
+<text x="170.0" y="728" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="13" font-weight="700" fill="#1F2933" text-anchor="middle">Docker -&gt; ECR</text>
+<text x="170.0" y="746.5" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="11" font-weight="400" fill="#52606D" text-anchor="middle">build api + tools images</text>
+<text x="170.0" y="761.0" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="11" font-weight="400" fill="#52606D" text-anchor="middle">ONCE per commit, deploy</text>
+<text x="170.0" y="775.5" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="11" font-weight="400" fill="#52606D" text-anchor="middle">by immutable digest</text>
 <rect x="300" y="707" width="220" height="96" rx="10" fill="#F3F4F6" stroke="#37474F" stroke-width="1.6"/>
 <text x="410.0" y="728" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="13" font-weight="700" fill="#1F2933" text-anchor="middle">Terraform / OpenTofu</text>
 <text x="410.0" y="746.5" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="11" font-weight="400" fill="#52606D" text-anchor="middle">all infrastructure as code</text>
@@ -190,4 +191,4 @@
 <path d="M410,683 L410,707" fill="none" stroke="#52606D" stroke-width="1.8" marker-end="url(#arr)"/>
 <path d="M170,683 L170,707" fill="none" stroke="#52606D" stroke-width="1.8" marker-end="url(#arr)"/>
 <path d="M520,755 L570,755 L570,420 L630,420" fill="none" stroke="#E65100" stroke-width="1.8" marker-end="url(#arrO)"/>
-<text x="562" y="600" transform="rotate(-90 562 600)" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="11" fill="#E65100" text-anchor="middle" paint-order="stroke" stroke="#ffffff" stroke-width="4" stroke-linejoin="round">AMI + apply</text></svg>
+<text x="562" y="600" transform="rotate(-90 562 600)" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="11" fill="#E65100" text-anchor="middle" paint-order="stroke" stroke="#ffffff" stroke-width="4" stroke-linejoin="round">image + apply</text></svg>

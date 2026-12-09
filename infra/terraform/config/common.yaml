@@ -1,0 +1,57 @@
+# Settings shared by every environment. staging.yml / prod.yml override any key
+# (shallow merge). The Terraform workspace selects the file:
+#   workspace staging    -> staging.yml
+#   workspace production -> prod.yml
+# Read by infra/terraform/platform and infra/terraform/service.
+
+region: eu-north-1        # AWS_REGION / -var region overrides it
+dr_region: ""             # empty = primary region
+enable_dr_copy: false     # this account is limited to one region
+repository: toptal/conduit-delivery
+
+domain_name: ""
+route53_zone_id: ""
+alert_email: ""
+
+# network
+vpc_cidr: 10.20.0.0/16
+az_count: 2
+single_nat_gateway: true
+enable_interface_endpoints: false
+cloudfront_price_class: PriceClass_100
+
+# ECS / API
+api_cpu: 512              # 0.5 vCPU
+api_memory: 1024          # MiB
+api_min_tasks: 2
+api_max_tasks: 3
+use_fargate_spot: false
+cpu_architecture: X86_64  # must match IMAGE_PLATFORM of build-images.sh
+enable_exec: false
+container_insights: false
+
+# database
+db_instance_class: db.t4g.micro
+db_multi_az: false
+db_allocated_storage_gb: 20
+db_max_allocated_storage_gb: 50
+db_backup_retention_days: 7
+db_performance_insights_retention_days: 7
+db_connections_alarm: 60
+
+# backups
+backup_daily_retention_days: 7
+backup_monthly_retention_days: 90
+backup_vault_lock: false
+backup_schedule: cron(30 1 * * ? *)   # daily pg_dump (service stack)
+verify_schedule: cron(30 5 ? * SUN *) # weekly restore proof (service stack)
+
+# logs
+log_retention_days: 30
+access_log_retention_days: 60
+
+# WAF (per IP, per 5 minutes)
+waf_rate_limit_per_5min: 6000
+waf_auth_rate_limit_per_5min: 100
+
+ephemeral: false          # true: skip final snapshot / deletion protection

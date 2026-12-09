@@ -1,7 +1,7 @@
 name: Rollback
 
-# One-click rollback of an environment to the previous release (or to any release that
-# has a baked image). Database migrations are expand-only, so older code keeps working.
+# One-click rollback of an environment to the previous release (or to any release whose
+# images are still in ECR). Database migrations are expand-only, so older code keeps working.
 on:
   workflow_dispatch:
     inputs:

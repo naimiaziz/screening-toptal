@@ -1,6 +1,8 @@
+// prisma-mock must be imported first: it registers jest.mock() for the Prisma client
+// before the service under test loads it.
+import prismaMock from '../prisma-mock';
 import * as bcrypt from 'bcryptjs';
 import { createUser, getCurrentUser, login, updateUser } from '../../app/routes/auth/auth.service';
-import prismaMock from '../prisma-mock';
 
 describe('AuthService', () => {
   describe('createUser', () => {

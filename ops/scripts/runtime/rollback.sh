@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Roll an environment back to the previous release (or any release that has an AMI).
+# Roll an environment back to the previous release (or any release whose images are still in ECR).
 #
 #   ops/scripts/runtime/rollback.sh <env> [release-sha]
 #
@@ -24,4 +24,4 @@ current="$(ssm_value "/conduit/$env/release/current")"
 [ "$target" != "$current" ] || die "$target is already the current release" 2
 
 log "rolling $env back: $current -> $target"
-exec "$HERE/../deploy/deploy.sh" "$env" "$target" --skip-snapshot --skip-migrate --no-auto-rollback
+exec "$HERE/../deploy/deploy.sh" "$env" "$target" --skip-platform --skip-snapshot --skip-migrate --no-auto-rollback

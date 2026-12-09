@@ -1,15 +1,15 @@
 #!/usr/bin/env bash
-# Manually scale the application tier. Auto Scaling (CPU + requests-per-target target
+# Manually scale the API service. Application Auto Scaling (CPU + requests-per-task target
 # tracking) handles normal load; use this for planned events or incident response.
 #
 #   ops/scripts/runtime/scale.sh <env> <desired> [--min N] [--max N] [--yes]
 #
 # Examples
-#   scale.sh production 8                  # desired=8 (must be within the group's min..max)
+#   scale.sh production 8                  # desired=8 (must be within min..max)
 #   scale.sh production 14 --max 20 --yes  # raise the ceiling first, then scale out
 #
-# A change of --min/--max is a runtime override only: the next `tofu apply` resets it to
-# the values in envs/<env>/main.tf. For a permanent change edit the code and deploy.
+# A change of --min/--max is a runtime override only: the next deployment resets it to
+# api_min_tasks / api_max_tasks in infra/terraform/config/*.yaml. For a permanent change edit the code.
 set -Eeuo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 # shellcheck source=ops/scripts/common.sh
@@ -35,22 +35,27 @@ while [ $# -gt 0 ]; do
   shift
 done
 
-asg="$(asg_app "$env")"
-cur="$(aws autoscaling describe-auto-scaling-groups --auto-scaling-group-names "$asg" --output json | jq '.AutoScalingGroups[0]')"
-cur_min="$(jq .MinSize <<<"$cur")"
-cur_max="$(jq .MaxSize <<<"$cur")"
-cur_des="$(jq .DesiredCapacity <<<"$cur")"
+cluster="$(ecs_cluster "$env")"
+service="$(ecs_service "$env")"
+resource="service/$cluster/$service"
+cur="$(aws application-autoscaling describe-scalable-targets --service-namespace ecs --resource-ids "$resource" --output json |
+  jq '.ScalableTargets[0]')"
+[ "$cur" != null ] || die "no scalable target for $resource - is the service deployed?"
+cur_min="$(jq .MinCapacity <<<"$cur")"
+cur_max="$(jq .MaxCapacity <<<"$cur")"
+cur_des="$(aws ecs describe-services --cluster "$cluster" --services "$service" --query 'services[0].desiredCount' --output text)"
 new_min="${min:-$cur_min}"
 new_max="${max:-$cur_max}"
 [ "$new_min" -le "$desired" ] && [ "$desired" -le "$new_max" ] ||
   die "desired=$desired is outside min=$new_min..max=$new_max (pass --min/--max to override)" 2
 
-log "$asg: min/desired/max $cur_min/$cur_des/$cur_max -> $new_min/$desired/$new_max"
+log "$service: min/desired/max $cur_min/$cur_des/$cur_max -> $new_min/$desired/$new_max"
 if [ "$env" = production ] && [ "$yes" != 1 ] && [ "$desired" -lt "$cur_des" ]; then
   die "scaling production IN requires --yes" 2
 fi
 
-aws autoscaling update-auto-scaling-group --auto-scaling-group-name "$asg" \
-  --min-size "$new_min" --max-size "$new_max" --desired-capacity "$desired"
-"$HERE/../ci/wait-instance-refresh.sh" "$asg" --capacity-only --timeout 900
+aws application-autoscaling register-scalable-target --service-namespace ecs --resource-id "$resource" \
+  --scalable-dimension ecs:service:DesiredCount --min-capacity "$new_min" --max-capacity "$new_max"
+aws ecs update-service --cluster "$cluster" --service "$service" --desired-count "$desired" >/dev/null
+"$HERE/../ci/wait-ecs-deployment.sh" "$env" --timeout 900
 log "scaled"

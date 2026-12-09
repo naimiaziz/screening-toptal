@@ -80,7 +80,7 @@ startRuntimeMetrics(config.runtimeMetricsIntervalMs);
 
 /**
  * Graceful shutdown: stop accepting connections, finish in-flight requests,
- * close the DB pool. systemd sends SIGTERM on stop/restart/instance termination.
+ * close the DB pool. ECS sends SIGTERM (via tini) when a task is stopped or replaced.
  */
 const shutdown = (signal: string) => {
   log.info('shutting down', { signal });

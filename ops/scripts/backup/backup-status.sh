@@ -14,7 +14,7 @@ require_env "$env"
 rc=0
 now="$(date +%s)"
 
-age_h() { echo $(((now - $(date -u -d "$1" +%s)) / 3600)); }
+age_h() { echo $(((now - $(to_epoch "$1")) / 3600)); }
 verdict() { # label age-hours max-hours
   if [ "$2" -le "$3" ]; then
     printf '  OK    %-34s newest %sh ago (limit %sh)\n' "$1" "$2" "$3"
@@ -39,7 +39,7 @@ vault="conduit-$env-vault"
 rp="$(aws backup list-recovery-points-by-backup-vault --backup-vault-name "$vault" --output json 2>/dev/null |
   jq -r '[.RecoveryPoints[] | select(.Status=="COMPLETED")] | sort_by(.CreationDate) | last | .CreationDate // empty' || true)"
 if [ -n "$rp" ]; then
-  verdict "AWS Backup vault $vault" "$(age_h "$(date -u -d "@${rp%.*}" +%FT%TZ 2>/dev/null || echo "$rp")")" 30
+  verdict "AWS Backup vault $vault" "$(age_h "$rp")" 30
 else
   echo "  MISSING AWS Backup recovery point in $vault"; rc=1
 fi
@@ -59,7 +59,7 @@ fi
 
 # 4. restore verification (weekly)
 ok="$(aws cloudwatch get-metric-statistics --namespace Conduit/Backup --metric-name RestoreVerified \
-  --dimensions "Name=Environment,Value=$env" --start-time "$(date -u -d '8 days ago' +%FT%TZ)" --end-time "$(date -u +%FT%TZ)" \
+  --dimensions "Name=Environment,Value=$env" --start-time "$(iso_ago 8 days)" --end-time "$(date -u +%FT%TZ)" \
   --period 604800 --statistics Sum --query 'Datapoints[].Sum | [0]' --output text)"
 if [ -n "$ok" ] && [ "$ok" != None ] && [ "${ok%.*}" -ge 1 ]; then
   echo "  OK    restore verification passed in the last 8 days"

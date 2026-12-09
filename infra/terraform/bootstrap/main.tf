@@ -6,8 +6,8 @@
 #
 #   - S3 bucket for Terraform state (KMS, versioned, native locking)
 #   - S3 bucket for release artifacts (built once, promoted staging -> production)
+#   - ECR repositories for the container images (immutable tags, scanned on push)
 #   - GitHub OIDC identity provider + four least-privilege roles
-#   - Tiny public "build" subnet in which Packer bakes AMIs
 
 data "aws_caller_identity" "current" {}
 data "aws_region" "current" {}
@@ -184,48 +184,41 @@ resource "aws_s3_bucket_policy" "artifacts" {
 }
 
 # ---------------------------------------------------------------------------
-# Network for Packer builds: one public subnet, nothing else.
+# Container registries (shared across environments: build once, promote the digest)
 # ---------------------------------------------------------------------------
-data "aws_availability_zones" "available" {
-  state = "available"
-}
+resource "aws_ecr_repository" "this" {
+  for_each             = toset(var.ecr_repositories)
+  name                 = "conduit/${each.key}"
+  image_tag_mutability = "IMMUTABLE" # a tag (= git sha) always means the same bytes
 
-resource "aws_vpc" "build" {
-  cidr_block           = "10.250.0.0/24"
-  enable_dns_support   = true
-  enable_dns_hostnames = true
-  tags                 = { Name = "conduit-image-build" }
-}
-
-resource "aws_default_security_group" "build" {
-  vpc_id = aws_vpc.build.id
-}
-
-resource "aws_internet_gateway" "build" {
-  vpc_id = aws_vpc.build.id
-  tags   = { Name = "conduit-image-build" }
-}
-
-resource "aws_subnet" "build" {
-  vpc_id                  = aws_vpc.build.id
-  cidr_block              = "10.250.0.0/25"
-  availability_zone       = data.aws_availability_zones.available.names[0]
-  map_public_ip_on_launch = true
-  tags                    = { Name = "conduit-image-build" }
-}
-
-resource "aws_route_table" "build" {
-  vpc_id = aws_vpc.build.id
-  route {
-    cidr_block = "0.0.0.0/0"
-    gateway_id = aws_internet_gateway.build.id
+  image_scanning_configuration {
+    scan_on_push = true
   }
-  tags = { Name = "conduit-image-build" }
+
+  encryption_configuration {
+    encryption_type = "AES256"
+  }
 }
 
-resource "aws_route_table_association" "build" {
-  subnet_id      = aws_subnet.build.id
-  route_table_id = aws_route_table.build.id
+resource "aws_ecr_lifecycle_policy" "this" {
+  for_each   = aws_ecr_repository.this
+  repository = each.value.name
+  policy = jsonencode({
+    rules = [
+      {
+        rulePriority = 1
+        description  = "Drop untagged layers/manifests after a day"
+        selection    = { tagStatus = "untagged", countType = "sinceImagePushed", countUnit = "days", countNumber = 1 }
+        action       = { type = "expire" }
+      },
+      {
+        rulePriority = 2
+        description  = "Keep the most recent releases (rollback window)"
+        selection    = { tagStatus = "any", countType = "imageCountMoreThan", countNumber = var.ecr_keep_images }
+        action       = { type = "expire" }
+      },
+    ]
+  })
 }
 
 # ---------------------------------------------------------------------------
@@ -301,7 +294,7 @@ resource "aws_iam_role_policy" "plan_state" {
   policy = data.aws_iam_policy_document.plan_state.json
 }
 
-# --- build (main branch): artifacts + AMI baking -----------------------------
+# --- build (main branch): container images + frontend artifacts ----------------
 resource "aws_iam_role" "build" {
   name                 = "conduit-gha-build"
   assume_role_policy   = data.aws_iam_policy_document.trust["build"].json
@@ -315,39 +308,25 @@ data "aws_iam_policy_document" "build" {
     resources = [aws_s3_bucket.artifacts.arn, "${aws_s3_bucket.artifacts.arn}/*"]
   }
 
-  # The standard Packer amazon-ebs permission set.
   statement {
-    sid = "PackerBakeImage"
-    actions = [
-      "ec2:AttachVolume", "ec2:AuthorizeSecurityGroupIngress", "ec2:CopyImage",
-      "ec2:CreateImage", "ec2:CreateKeyPair", "ec2:CreateSecurityGroup",
-      "ec2:CreateSnapshot", "ec2:CreateTags", "ec2:CreateVolume",
-      "ec2:DeleteKeyPair", "ec2:DeleteSecurityGroup", "ec2:DeleteSnapshot",
-      "ec2:DeleteVolume", "ec2:DeregisterImage", "ec2:DescribeImageAttribute",
-      "ec2:DescribeImages", "ec2:DescribeInstances", "ec2:DescribeInstanceStatus",
-      "ec2:DescribeRegions", "ec2:DescribeSecurityGroups", "ec2:DescribeSnapshots",
-      "ec2:DescribeSubnets", "ec2:DescribeTags", "ec2:DescribeVolumes", "ec2:DescribeVpcs",
-      "ec2:DetachVolume", "ec2:GetPasswordData", "ec2:ModifyImageAttribute",
-      "ec2:ModifyInstanceAttribute", "ec2:ModifySnapshotAttribute", "ec2:RegisterImage",
-      "ec2:RunInstances", "ec2:StopInstances", "ec2:TerminateInstances",
-    ]
+    sid       = "EcrLogin"
+    actions   = ["ecr:GetAuthorizationToken"]
     resources = ["*"]
-    condition {
-      test     = "StringEquals"
-      variable = "aws:RequestedRegion"
-      values   = [local.region]
-    }
   }
 
   statement {
-    sid       = "ResolveBaseImage"
-    actions   = ["ssm:GetParameter"]
-    resources = ["arn:${local.partition}:ssm:${local.region}::parameter/aws/service/ami-amazon-linux-latest/*"]
+    sid = "PushImages"
+    actions = [
+      "ecr:BatchCheckLayerAvailability", "ecr:BatchGetImage", "ecr:CompleteLayerUpload",
+      "ecr:DescribeImages", "ecr:GetDownloadUrlForLayer", "ecr:InitiateLayerUpload",
+      "ecr:PutImage", "ecr:UploadLayerPart",
+    ]
+    resources = [for r in aws_ecr_repository.this : r.arn]
   }
 }
 
 resource "aws_iam_role_policy" "build" {
-  name   = "build-and-bake"
+  name   = "build-and-push"
   role   = aws_iam_role.build.id
   policy = data.aws_iam_policy_document.build.json
 }
@@ -398,9 +377,9 @@ data "aws_iam_policy_document" "deploy" {
   statement {
     sid = "ManagePlatformServices"
     actions = [
-      "ec2:*", "autoscaling:*", "elasticloadbalancing:*", "rds:*", "cloudfront:*",
+      "ec2:*", "ecs:*", "elasticloadbalancing:*", "rds:*", "cloudfront:*",
       "wafv2:*", "acm:*", "route53:*", "logs:*", "cloudwatch:*", "sns:*", "kms:*",
-      "backup:*", "backup-storage:*", "events:*", "application-autoscaling:*", "tag:*",
+      "backup:*", "backup-storage:*", "events:*", "scheduler:*", "application-autoscaling:*", "tag:*",
     ]
     resources = ["*"]
     condition {
@@ -417,7 +396,7 @@ data "aws_iam_policy_document" "deploy" {
     resources = ["arn:${local.partition}:secretsmanager:*:${local.account_id}:secret:conduit/${each.key}/*"]
   }
 
-  # SSM: this environment's parameters, and Run Command only on this environment's ops node.
+  # SSM: this environment's parameters (release bookkeeping, saved capacity, task network).
   statement {
     sid = "ManageEnvironmentParameters"
     actions = [
@@ -428,28 +407,15 @@ data "aws_iam_policy_document" "deploy" {
   }
   statement {
     sid       = "SsmDescribe"
-    actions   = ["ssm:DescribeParameters", "ssm:DescribeInstanceInformation", "ssm:GetCommandInvocation", "ssm:ListCommandInvocations", "ssm:ListCommands"]
+    actions   = ["ssm:DescribeParameters"]
     resources = ["*"]
   }
+
+  # Images: resolve a release tag to its digest (deploys pin digests, never tags).
   statement {
-    sid       = "RunShellDocument"
-    actions   = ["ssm:SendCommand"]
-    resources = ["arn:${local.partition}:ssm:${local.region}::document/AWS-RunShellScript"]
-  }
-  statement {
-    sid       = "RunCommandOnOpsNodeOnly"
-    actions   = ["ssm:SendCommand"]
-    resources = ["arn:${local.partition}:ec2:${local.region}:${local.account_id}:instance/*"]
-    condition {
-      test     = "StringEquals"
-      variable = "ssm:resourceTag/Environment"
-      values   = [each.key]
-    }
-    condition {
-      test     = "StringEquals"
-      variable = "ssm:resourceTag/Role"
-      values   = ["ops"]
-    }
+    sid       = "ReadImages"
+    actions   = ["ecr:DescribeImages", "ecr:BatchGetImage", "ecr:DescribeRepositories"]
+    resources = [for r in aws_ecr_repository.this : r.arn]
   }
 
   # Defence in depth: whatever the allows above grant, never touch resources
@@ -458,7 +424,7 @@ data "aws_iam_policy_document" "deploy" {
     sid    = "DenyOtherEnvironment"
     effect = "Deny"
     actions = [
-      "ec2:*", "autoscaling:*", "elasticloadbalancing:*", "rds:*", "kms:*", "backup:*",
+      "ec2:*", "ecs:*", "elasticloadbalancing:*", "rds:*", "kms:*", "backup:*", "scheduler:*",
       "sns:*", "cloudwatch:*", "logs:*", "secretsmanager:*", "ssm:*", "wafv2:*", "cloudfront:*",
     ]
     resources = ["*"]
@@ -482,22 +448,20 @@ data "aws_iam_policy_document" "deploy" {
     resources = ["*"]
   }
 
-  # --- IAM: only roles/policies/profiles of THIS environment ------------------
+  # --- IAM: only roles/policies of THIS environment ----------------------------
   statement {
     sid = "ManageEnvironmentIam"
     actions = [
       "iam:CreateRole", "iam:DeleteRole", "iam:GetRole", "iam:UpdateRole", "iam:TagRole", "iam:UntagRole",
       "iam:UpdateAssumeRolePolicy", "iam:PutRolePolicy", "iam:GetRolePolicy", "iam:DeleteRolePolicy",
       "iam:AttachRolePolicy", "iam:DetachRolePolicy", "iam:ListRolePolicies", "iam:ListAttachedRolePolicies",
-      "iam:ListInstanceProfilesForRole", "iam:CreateInstanceProfile", "iam:DeleteInstanceProfile",
-      "iam:GetInstanceProfile", "iam:AddRoleToInstanceProfile", "iam:RemoveRoleFromInstanceProfile",
-      "iam:TagInstanceProfile", "iam:CreatePolicy", "iam:DeletePolicy", "iam:GetPolicy",
+      # ListInstanceProfilesForRole: the provider calls it before deleting any role
+      "iam:ListInstanceProfilesForRole", "iam:CreatePolicy", "iam:DeletePolicy", "iam:GetPolicy",
       "iam:GetPolicyVersion", "iam:ListPolicyVersions", "iam:CreatePolicyVersion", "iam:DeletePolicyVersion",
       "iam:PassRole",
     ]
     resources = [
       "arn:${local.partition}:iam::${local.account_id}:role/conduit-${each.key}-*",
-      "arn:${local.partition}:iam::${local.account_id}:instance-profile/conduit-${each.key}-*",
       "arn:${local.partition}:iam::${local.account_id}:policy/conduit-${each.key}-*",
     ]
   }

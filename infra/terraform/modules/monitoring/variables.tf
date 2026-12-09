@@ -34,12 +34,23 @@ variable "target_group_arn_suffix" {
   type = string
 }
 
-variable "app_asg_name" {
+variable "ecs_cluster_name" {
   type = string
 }
 
-variable "app_min_size" {
-  type = number
+variable "ecs_service_name" {
+  type = string
+}
+
+variable "api_min_tasks" {
+  description = "Minimum number of API tasks; fewer healthy targets than this raises an alarm."
+  type        = number
+}
+
+variable "container_insights" {
+  description = "Container Insights is on for the cluster (adds running/desired task counts to the dashboard)."
+  type        = bool
+  default     = false
 }
 
 variable "db_identifier" {

@@ -118,7 +118,7 @@ class Svg:
 def architecture() -> None:
     s = Svg(1700, 1010, "Conduit on AWS - runtime architecture")
     s.text(40, 44, "Conduit on AWS: scalable, secure, continuously delivered", 26, 800)
-    s.text(40, 68, "Three tiers (edge / application / data) in one VPC across 3 Availability Zones. Everything is code: Terraform + Packer + Ansible.", 13.5, 400, MUTED)
+    s.text(40, 68, "Three tiers (edge / application / data) in one VPC across 3 Availability Zones. Everything is code: Terraform + one Dockerfile.", 13.5, 400, MUTED)
 
     # --- users / dns
     s.box(40, 170, 150, 64, "Browser", ["HTTPS only"], "net")
@@ -139,19 +139,19 @@ def architecture() -> None:
     # public tier
     s.group(610, 140, 660, 150, "Public subnets", "edge")
     s.box(632, 176, 250, 96, "Application Load Balancer", ["HTTPS (ACM) + HTTP->HTTPS", "health: /health (DB-independent)", "access logs -> S3", "drop invalid headers"], "edge")
-    s.box(906, 176, 168, 96, "NAT gateway x3", ["one per AZ (prod)", "outbound only: OS", "updates, AWS APIs"], "net")
-    s.box(1094, 176, 158, 96, "VPC endpoints", ["S3 gateway +", "SSM, Logs, Secrets,", "Monitoring (interface)"], "net")
+    s.box(906, 176, 168, 96, "NAT gateway x3", ["one per AZ (prod)", "outbound only:", "AWS APIs, Docker Hub"], "net")
+    s.box(1094, 176, 158, 96, "VPC endpoints", ["S3 gateway + ECR,", "ECS, Logs, Secrets,", "Monitoring (interface)"], "net")
     s.arrow([(518, 230), (632, 230)], "/api/*", lx=575, ly=220, color="#5E35B1", marker="arrP")
 
     # app tier
     s.group(610, 310, 660, 330, "TIER 2 - APPLICATION  (private subnets, no public IPs, no SSH)", "app", label_right=True)
     s.box(630, 340, 620, 160, "", [], "app", r=12)
-    s.text(645, 362, "App Auto Scaling Group: immutable AMI, 3 to 12 nodes, scales on CPU + requests/target", 12, 700, "#E65100")
+    s.text(645, 362, "ECS Fargate service: image by digest, 2 to 12 tasks, scales on CPU + requests/target", 12, 700, "#E65100")
     for i, az in enumerate(["a", "b", "c"]):
         x = 648 + i * 198
-        s.box(x, 378, 182, 112, f"app node - AZ {az}", ["Node 22 + Express API", "systemd, hardened unit", "JSON logs -> CloudWatch", "IMDSv2, SSM-only access"], "app", title_size=13, sub_size=11)
-    s.box(630, 520, 250, 100, "ops node (ASG of 1)", ["self-healing; migrations, daily", "pg_dump, weekly restore test;", "reached only via SSM"], "app", title_size=13, sub_size=11)
-    s.box(1000, 520, 250, 100, "Rolling deployment", ["instance refresh, 100% healthy", "floor, readiness gate, auto-", "rollback on 5xx / p99 alarms"], "obs", title_size=13, sub_size=11)
+        s.box(x, 378, 182, 112, f"API task - AZ {az}", ["Node 22 + Express API", "non-root, read-only rootfs", "JSON logs -> CloudWatch", "secrets injected by ECS"], "app", title_size=13, sub_size=11)
+    s.box(630, 520, 250, 100, "tools tasks (Fargate)", ["one-off migrate; daily pg_dump", "+ weekly restore test via", "EventBridge Scheduler"], "app", title_size=13, sub_size=11)
+    s.box(1000, 520, 250, 100, "Rolling deployment", ["ECS rolling, 100% healthy floor,", "circuit breaker + auto-rollback", "on 5xx / p99 alarms"], "obs", title_size=13, sub_size=11)
     s.arrow([(757, 272), (757, 340)], "HTTP :3000", lx=805, ly=304, color="#E65100", marker="arrO")
 
     # data tier
@@ -167,8 +167,8 @@ def architecture() -> None:
     s.box(1350, 144, 300, 86, "CloudWatch", ["logs for every tier, metrics, dashboard,", "Logs Insights queries, alarms,", "anomaly detection on p95 latency"], "obs", title_size=13, sub_size=11)
     s.box(1350, 244, 300, 70, "SNS -> email / pager", ["deploy guard + SLO + backup alarms"], "obs", title_size=13, sub_size=11)
     s.box(1350, 328, 300, 70, "Secrets Manager + KMS", ["RDS master (managed), app DB, JWT", "one CMK per environment"], "sec", title_size=13, sub_size=11)
-    s.box(1350, 412, 300, 64, "Systems Manager", ["Session Manager (no SSH), Run Command"], "sec", title_size=13, sub_size=11)
-    s.box(1350, 488, 300, 56, "S3: artifacts (versioned)", ["release tarballs, SBOMs, perf baselines"], "data", title_size=12.5, sub_size=11)
+    s.box(1350, 412, 300, 64, "ECR + SSM", ["immutable images, scan on push;", "ECS Exec, release parameters"], "sec", title_size=13, sub_size=11)
+    s.box(1350, 488, 300, 56, "S3: artifacts (versioned)", ["frontend builds, SBOMs, perf baselines"], "data", title_size=12.5, sub_size=11)
     s.arrow([(1250, 440), (1310, 440), (1310, 186), (1350, 186)], "logs + metrics", lx=1302, ly=330, color="#2E7D32", marker="arrG", dash=True, rot=True)
     s.arrow([(1500, 230), (1500, 244)], None, color="#2E7D32", marker="arrG")
 
@@ -176,7 +176,7 @@ def architecture() -> None:
     s.group(1330, 590, 340, 360, "Backups and disaster recovery", "dr", dash=False)
     s.box(1350, 626, 300, 72, "RDS automated backups + PITR", ["35 days, restore to any second"], "data", title_size=13, sub_size=11)
     s.box(1350, 710, 300, 72, "AWS Backup vault", ["daily 35 d + monthly 365 d, vault lock"], "data", title_size=13, sub_size=11)
-    s.box(1350, 794, 300, 72, "S3 logical dumps (pg_dump)", ["daily from the ops node, SSE-KMS,", "versioned; weekly restore test"], "data", title_size=13, sub_size=11)
+    s.box(1350, 794, 300, 72, "S3 logical dumps (pg_dump)", ["daily Fargate task, SSE-KMS,", "versioned; weekly restore test"], "data", title_size=13, sub_size=11)
     s.box(1350, 878, 300, 56, "DR region (optional): vault copy + S3 replica", [], "dr", title_size=12.5)
     s.arrow([(1240, 742), (1350, 662)], None, color="#1565C0", marker="arrB")
     s.arrow([(1240, 770), (1350, 746)], None, color="#1565C0", marker="arrB")
@@ -185,13 +185,13 @@ def architecture() -> None:
     s.group(40, 575, 500, 390, "DELIVERY PLANE  (see pipeline diagram)", "ci", dash=False)
     s.box(60, 611, 220, 72, "GitHub + Toptal git", ["PRs, reviews, branch protection"], "ci", title_size=13, sub_size=11)
     s.box(300, 611, 220, 72, "GitHub Actions", ["OIDC -> short-lived AWS roles", "no stored credentials"], "ci", title_size=13, sub_size=11)
-    s.box(60, 707, 220, 96, "Packer + Ansible", ["bake ONE immutable AMI", "per commit: OS hardening,", "Node, agent, release"], "ci", title_size=13, sub_size=11)
+    s.box(60, 707, 220, 96, "Docker -> ECR", ["build api + tools images", "ONCE per commit, deploy", "by immutable digest"], "ci", title_size=13, sub_size=11)
     s.box(300, 707, 220, 96, "Terraform / OpenTofu", ["all infrastructure as code", "S3 state, native locking", "plan on every PR"], "ci", title_size=13, sub_size=11)
     s.box(60, 827, 460, 120, "Quality gates before production", ["lint + unit tests + bundle budget", "API contract tests (Hurl), Playwright e2e on staging", "k6 load test vs rolling baseline, expand-only migrations", "IaC / shell / workflow linters, SBOM"], "obs", title_size=13, sub_size=11)
     s.arrow([(280, 647), (300, 647)], None)
     s.arrow([(410, 683), (410, 707)], None)
     s.arrow([(170, 683), (170, 707)], None)
-    s.arrow([(520, 755), (570, 755), (570, 420), (630, 420)], "AMI + apply", lx=562, ly=600, color="#E65100", marker="arrO", rot=True)
+    s.arrow([(520, 755), (570, 755), (570, 420), (630, 420)], "image + apply", lx=562, ly=600, color="#E65100", marker="arrO", rot=True)
 
     s.save("architecture")
 
@@ -208,21 +208,21 @@ def pipeline() -> None:
         ("PULL REQUEST", 40, "ci", [
             ("Lint, unit tests", "Jest (API), Vitest (SPA)"),
             ("Build + bundle budget", "nx build, ng build prod"),
-            ("API contract tests", "release tarball + Postgres + Hurl"),
+            ("API contract tests", "API image + Postgres + Hurl"),
             ("Migration guard", "expand-only SQL check"),
-            ("IaC checks", "tofu fmt/validate, tflint,", "ansible-lint, shellcheck, actionlint"),
+            ("IaC checks", "tofu fmt/validate, tflint,", "hadolint, shellcheck, actionlint"),
             ("Terraform plan", "read-only role, posted as PR comment"),
             ("Gate self-test", "k6 must detect an injected slowdown"),
         ]),
         ("BUILD  (main)", 330, "app", [
-            ("Package release", "API bundle + production node_modules,", "Prisma engine, SPA, migrations"),
-            ("Upload to S3", "releases/<sha>/ + sha256 sidecars"),
+            ("Build images", "api + tools (Dockerfile targets),", "push to ECR, immutable tags"),
+            ("Package SPA", "frontend to S3 releases/<sha>/"),
             ("SBOM", "CycloneDX, kept 90 days"),
-            ("Bake AMI", "Packer + Ansible, one per commit;", "skipped if the image already exists"),
+            ("Skip if built", "existing tags are reused;", "deploys reference the digest"),
         ]),
         ("STAGING", 620, "data", [
-            ("Migrate DB", "SSM Run Command on the ops node"),
-            ("Rolling deploy", "terraform apply -> instance refresh"),
+            ("Migrate DB", "one-off Fargate task (tools image)"),
+            ("Rolling deploy", "service stack apply -> ECS rolling"),
             ("Smoke test", "every sampled response is the new sha"),
             ("Hurl API suite", "RealWorld contract"),
             ("Playwright e2e", "real browser against the real URL"),
@@ -232,7 +232,7 @@ def pipeline() -> None:
             ("Manual approval", "GitHub environment reviewers"),
             ("RDS snapshot", "restore point before any change"),
             ("Migrate DB", "backward compatible changes only"),
-            ("Rolling deploy", "replace-then-retire, 100% healthy floor"),
+            ("Rolling deploy", "ECS 100% min / 200% max healthy"),
             ("Guard alarms", "5xx or p99 spike -> automatic rollback"),
             ("Smoke + frontend", "S3 sync, CloudFront invalidation"),
         ]),
@@ -254,7 +254,7 @@ def pipeline() -> None:
     # right: feedback + operations
     s.group(1200, 100, 460, 470, "AFTER THE DEPLOY", "obs", dash=False)
     items = [
-        ("Auto-rollback", "re-apply the previous AMI (SSM keeps it),", "smoke test it, publish a Rollbacks metric"),
+        ("Auto-rollback", "re-apply the previous image digests (SSM),", "smoke test it, publish a Rollbacks metric"),
         ("Observability", "deploy and rollback counts on the dashboard", "next to latency and error graphs"),
         ("Synthetic probe", "GitHub cron hits the public URL every 15 min,", "independent of AWS and CloudWatch"),
         ("One-click rollback", "workflow_dispatch: backend + frontend", "to the previous (or any) release"),
@@ -269,7 +269,7 @@ def pipeline() -> None:
     s.arrow([(1170, 335), (1200, 335)], None, width=2.6)
 
     # bottom: failure paths
-    s.box(40, 600, 1620, 70, "If anything fails the pipeline stops, production keeps serving the previous release.", ["Immutable AMIs + ASG health checks + 100% healthy floor mean there is never a half-deployed state visible to users; the same artifact that passed staging is the one promoted."], "net", title_size=14, sub_size=12.5)
+    s.box(40, 600, 1620, 70, "If anything fails the pipeline stops, production keeps serving the previous release.", ["Immutable images + ECS health checks + circuit breaker + 100% healthy floor mean there is never a half-deployed state visible to users; the same artifact that passed staging is the one promoted."], "net", title_size=14, sub_size=12.5)
     s.save("pipeline")
 
 

@@ -1,29 +1,21 @@
 #!/usr/bin/env bash
-# Shared helpers for the ops-node scripts (backup, restore, verify, migrate).
-# Sourced, never executed. Configuration comes from /etc/conduit/node.env, which
-# Terraform user data writes (secret *ARNs* and bucket names - never secrets).
+# Shared helpers for the jobs in the "tools" image (backup, restore, verify, migrate).
+# Sourced, never executed. Configuration comes from the environment of the ECS task
+# definition (secret *ARNs* and bucket names - never secrets).
 #
 # shellcheck disable=SC2034  # variables are consumed by the sourcing script
 
 set -Eeuo pipefail
 
-CONDUIT_NODE_ENV="${CONDUIT_NODE_ENV:-/etc/conduit/node.env}"
-if [ -r "$CONDUIT_NODE_ENV" ]; then
-  set -a
-  # shellcheck disable=SC1090
-  . "$CONDUIT_NODE_ENV"
-  set +a
-fi
-: "${ENVIRONMENT:?ENVIRONMENT is not set (is $CONDUIT_NODE_ENV present?)}"
+: "${ENVIRONMENT:?ENVIRONMENT is not set}"
 : "${AWS_REGION:?AWS_REGION is not set}"
 export AWS_DEFAULT_REGION="$AWS_REGION"
 
 SCRIPT_NAME="$(basename "${BASH_SOURCE[1]:-$0}" .sh)"
-LOG_DIR="${CONDUIT_OPS_LOG_DIR:-/var/log/conduit-ops}"
-mkdir -p "$LOG_DIR" 2>/dev/null || true
-if [ -w "$LOG_DIR" ]; then
-  # Everything is also written to a local buffer that the CloudWatch agent ships
-  # to the "ops" log group; the file is rotated hourly and is never the record of truth.
+LOG_DIR="${CONDUIT_OPS_LOG_DIR:-}"
+if [ -n "$LOG_DIR" ] && mkdir -p "$LOG_DIR" 2>/dev/null && [ -w "$LOG_DIR" ]; then
+  # Optional local copy of the output. In ECS the directory is not writable and
+  # stdout/stderr go straight to the "ops" log group through the awslogs driver.
   exec > >(tee -a "$LOG_DIR/${SCRIPT_NAME}.log") 2>&1
 fi
 

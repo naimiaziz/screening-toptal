@@ -28,7 +28,7 @@ production.
 | `src/app/routes/health.ts` (new) | `/health` (liveness, no DB) and `/health/ready` (`SELECT 1`). | The load balancer uses liveness only so a database failover cannot make every node look dead; the boot-time readiness gate uses `/health/ready`. |
 | `src/prisma/prisma-client.ts` | Logs queries slower than `SLOW_QUERY_MS` (no parameters). | Slow-query metric and Logs Insights queries. |
 | `src/main.ts` | `trust proxy`, no `x-powered-by`, CORS from env, keep-alive above the ALB idle timeout, graceful SIGTERM/SIGINT shutdown, health routes, request logger. | Zero-downtime rolling replacement requires draining connections. |
-| `src/prisma/schema.prisma` | `binaryTargets = ["native", "rhel-openssl-3.0.x"]`. | The AMI is Amazon Linux 2023. |
+| `src/prisma/schema.prisma` | `binaryTargets = ["native"]` (comment explains). | The engine is generated inside the Debian-based Docker build stage, so `native` matches the runtime image. |
 | `.eslintrc.json` | Four legacy rules (`no-explicit-any`, `no-unused-vars`, `ban-ts-comment`, `no-namespace`) are warnings. | 33 pre-existing findings in upstream code; they stay visible but do not block the pipeline. **Technical debt**: fix and re-enable as errors. |
 
 ## Frontend (`apps/frontend`)

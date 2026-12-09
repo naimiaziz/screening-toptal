@@ -7,21 +7,6 @@ variable "region" {
   type        = string
 }
 
-# --- release -----------------------------------------------------------------
-variable "ami_id" {
-  description = "AMI of the release being deployed (built by Packer)."
-  type        = string
-}
-
-variable "release_sha" {
-  type = string
-}
-
-variable "artifacts_bucket" {
-  description = "Shared release-artifact bucket created by infra/terraform/bootstrap."
-  type        = string
-}
-
 # --- DNS / edge --------------------------------------------------------------
 variable "domain_name" {
   description = "Public FQDN, e.g. conduit.example.com. Empty = *.cloudfront.net (no custom domain)."
@@ -59,21 +44,43 @@ variable "enable_interface_endpoints" {
   default = false
 }
 
-# --- compute -----------------------------------------------------------------
-variable "app_instance_type" {
-  type = string
+# --- API service (ECS Fargate) ------------------------------------------------
+variable "api_cpu" {
+  description = "CPU units per API task (256 = 0.25 vCPU)."
+  type        = number
 }
 
-variable "app_min_size" {
+variable "api_memory" {
+  description = "Memory (MiB) per API task."
+  type        = number
+}
+
+variable "api_min_tasks" {
   type = number
 }
 
-variable "app_max_size" {
+variable "api_max_tasks" {
   type = number
 }
 
-variable "app_desired_size" {
-  type = number
+variable "use_fargate_spot" {
+  type    = bool
+  default = false
+}
+
+variable "cpu_architecture" {
+  type    = string
+  default = "X86_64"
+}
+
+variable "enable_exec" {
+  type    = bool
+  default = false
+}
+
+variable "container_insights" {
+  type    = bool
+  default = false
 }
 
 # --- database ----------------------------------------------------------------

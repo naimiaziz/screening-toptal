@@ -2,7 +2,8 @@
 # Daily logical backup of the Conduit database.
 #   pg_dump (custom format, compressed) -> validated -> S3 (SSE-KMS, versioned,
 #   replicated to the DR region) + checksum sidecar + latest.json pointer.
-# Runs on the ops node from conduit-db-backup.timer (01:30 UTC). Also safe to run by hand.
+# Runs as a scheduled ECS task (EventBridge Scheduler, 01:30 UTC). Also safe to run by hand:
+#   ops/scripts/runtime/run-job.sh <env> backup
 # Emits Conduit/Backup DumpSuccess / DumpSizeBytes / DumpDurationSeconds.
 set -Eeuo pipefail
 HERE="$(dirname "$(readlink -f "$0")")"

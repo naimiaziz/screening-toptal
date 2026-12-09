@@ -6,10 +6,10 @@
 #   3. Daily logical dump (pg_dump) written to a versioned,
 #      KMS-encrypted bucket, replicated cross-region when
 #      enable_dr_copy is true                                -> this module +
-#      ops/scripts/backup/db-backup.sh (runs on the ops node)
+#      ops/scripts/backup/db-backup.sh (scheduled Fargate task, tools image)
 #   4. Weekly automated restore test with metrics + alarms   -> ops/scripts/backup/verify-backup.sh
 #
-# Everything else is immutable (AMIs, release artifacts, SPA bucket is rebuilt
+# Everything else is immutable (container images, release artifacts, SPA bucket is rebuilt
 # from git) or log data with its own lifecycle - nothing else needs a backup.
 
 data "aws_caller_identity" "current" {}

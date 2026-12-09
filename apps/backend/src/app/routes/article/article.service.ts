@@ -4,6 +4,7 @@ import HttpException from '../../models/http-exception.model';
 import profileMapper from '../profile/profile.utils';
 import articleMapper from './article.mapper';
 import { Tag } from '../tag/tag.model';
+import { config } from '../../config';
 
 const buildFindAllQuery = (query: any, id: number | undefined) => {
   const queries: any = [];
@@ -32,14 +33,16 @@ const buildFindAllQuery = (query: any, id: number | undefined) => {
     });
   }
 
-  const authorQuery = {
-    author: {
-      OR: orAuthorQuery,
-      AND: andAuthorQuery,
-    },
-  };
-
-  queries.push(authorQuery);
+  const authorFilter: any = {};
+  if (config.demoContentOnly) {
+    authorFilter.OR = orAuthorQuery;
+  }
+  if (andAuthorQuery.length) {
+    authorFilter.AND = andAuthorQuery;
+  }
+  if (Object.keys(authorFilter).length) {
+    queries.push({ author: authorFilter });
+  }
 
   if ('tag' in query) {
     queries.push({
@@ -436,9 +439,7 @@ export const getCommentsByArticle = async (slug: string, id?: number) => {
     },
     include: {
       comments: {
-        where: {
-          OR: queries,
-        },
+        where: config.demoContentOnly ? { OR: queries } : {},
         select: {
           id: true,
           createdAt: true,

@@ -10,12 +10,17 @@ output "spa_bucket" {
   value = module.edge.spa_bucket
 }
 
-output "app_asg_name" {
-  value = module.compute.app_asg_name
+output "ecs_cluster_name" {
+  value = module.compute.cluster_name
 }
 
-output "ops_asg_name" {
-  value = module.compute.ops_asg_name
+output "ecs_service_name" {
+  value = module.compute.service_name
+}
+
+output "service_inputs" {
+  description = "Read by infra/terraform/service (the per-release stack) through terraform_remote_state."
+  value       = module.compute.service_inputs
 }
 
 output "alb_dns_name" {
@@ -53,7 +58,7 @@ output "nat_public_ips" {
 output "log_groups" {
   value = {
     app        = module.foundation.log_group_app
-    system     = module.foundation.log_group_system
+    ecs_events = module.compute.ecs_events_log_group
     ops        = module.foundation.log_group_ops
     waf        = module.edge.waf_log_group
     cloudfront = module.edge.cloudfront_log_group

@@ -1,20 +1,16 @@
 output "state_bucket" {
-  description = "Use as -backend-config=\"bucket=...\" for envs/*."
+  description = "Use as -backend-config=\"bucket=...\" for platform/ and service/."
   value       = aws_s3_bucket.state.id
 }
 
 output "artifacts_bucket" {
-  description = "Set as the ARTIFACTS_BUCKET repository variable and in envs/*/terraform.tfvars."
+  description = "Set as the ARTIFACTS_BUCKET repository variable."
   value       = aws_s3_bucket.artifacts.id
 }
 
-output "packer_vpc_id" {
-  value = aws_vpc.build.id
-}
-
-output "packer_subnet_id" {
-  description = "Set as the PACKER_SUBNET_ID repository variable."
-  value       = aws_subnet.build.id
+output "ecr_repositories" {
+  description = "Repository URLs; images are tagged with the git sha (immutable)."
+  value       = { for k, r in aws_ecr_repository.this : k => r.repository_url }
 }
 
 output "role_arns" {

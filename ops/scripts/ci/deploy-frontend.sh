@@ -36,7 +36,8 @@ log "invalidating CloudFront ($dist_id)"
 aws cloudfront create-invalidation --distribution-id "$dist_id" --paths "/index.html" "/" >/dev/null
 
 # prune stale assets: not in this build AND older than 14 days
-cutoff="$(date -u -d '14 days ago' +%Y-%m-%dT%H:%M:%S)"
+cutoff="$(iso_ago 14 days)"
+cutoff="${cutoff%Z}"
 (cd "$dist" && find . -type f | sed 's|^\./||' | sort) >/tmp/current-files.$$
 aws s3api list-objects-v2 --bucket "$bucket" \
   --query "Contents[?LastModified<'$cutoff'].Key" --output json | jq -r '.[]? // empty' | sort >/tmp/old-files.$$ || true

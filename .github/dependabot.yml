@@ -1,4 +1,4 @@
-# Keeps the pipeline itself current: actions, npm, Python tooling, Terraform providers, Packer plugins.
+# Keeps the pipeline itself current: actions, npm, container base images, Terraform providers.
 version: 2
 updates:
   - package-ecosystem: github-actions
@@ -16,13 +16,13 @@ updates:
     schedule: { interval: weekly }
     open-pull-requests-limit: 10
 
-  - package-ecosystem: pip
-    directory: '/infra/ansible'
+  - package-ecosystem: docker
+    directory: '/ops/docker'
     schedule: { interval: weekly }
 
   - package-ecosystem: terraform
     directories:
       - '/infra/terraform/bootstrap'
-      - '/infra/terraform/envs/staging'
-      - '/infra/terraform/envs/production'
+      - '/infra/terraform/platform'
+      - '/infra/terraform/service'
     schedule: { interval: weekly }

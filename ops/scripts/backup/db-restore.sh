@@ -54,6 +54,6 @@ if [ "$swap" = 1 ]; then
   psql -d postgres -qc "ALTER DATABASE \"$old\" WITH ALLOW_CONNECTIONS true"
   # Re-apply the application role grants on the restored objects.
   psql -d "$live" -v app_password="$(jq -r .password <<<"$(secret_json "$DB_APP_SECRET_ARN")")" \
-    -v dbname="$live" -f /usr/local/lib/conduit/roles.sql >/dev/null
+    -v dbname="$live" -f "$HERE/roles.sql" >/dev/null
   log warn "swap done. Previous data kept as $old - drop it once you are satisfied."
 fi

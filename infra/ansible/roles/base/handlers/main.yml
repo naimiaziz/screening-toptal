@@ -1,5 +1,0 @@
----
-- name: Reload audit rules
-  ansible.builtin.command: augenrules --load
-  changed_when: true
-  failed_when: false # auditd refuses reloads in immutable mode; the rules apply on next boot anyway

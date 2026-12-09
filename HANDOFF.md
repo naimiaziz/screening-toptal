@@ -24,23 +24,33 @@ Deck: `architecture/Conduit-CD-architecture.pptx` (17 slides, speaker notes), ge
 `scripts/apply_theme.js`). Diagrams: `architecture/build_diagrams.py` writes `architecture.{svg,png}`
 and `pipeline.{svg,png}`.
 
-## Design as it stands (EC2 + AMI, complete)
+## Design as it stands (ECS Fargate, two Terraform stacks)
 
-CloudFront + WAF + private S3 SPA; ALB; ASG of immutable AMIs (Packer + Ansible, one image per commit);
-ops node (ASG of 1) for migrations and backups over SSM; RDS PostgreSQL 16; GitHub Actions with OIDC roles;
-rolling instance refresh with guard alarms and auto-rollback; k6 regression gate against a rolling
-baseline; CloudWatch logs, metrics, 18 alarms; layered backups with a weekly restore proof.
+EC2/AMI was replaced entirely (Packer and Ansible removed). CloudFront + WAF + private S3 SPA; ALB
+(`ip` target group); **ECS Fargate** service for the API in private subnets; migrations, backups and restore
+proofs run as Fargate tasks from a `tools` image (EventBridge Scheduler for daily backup 01:30 UTC and weekly
+verify Sunday 05:30 UTC); RDS PostgreSQL 16; GitHub Actions with OIDC roles; CloudWatch logs, metrics, alarms;
+layered backups with a weekly restore proof; k6 regression gate.
+
+* Images: `ops/docker/Dockerfile`, targets `api` and `tools`, pushed to ECR `conduit/{api,tools}` (immutable tags)
+  by `ops/scripts/ci/build-images.sh`, deployed **by digest**.
+* Terraform: `infra/terraform/envs/<env>` is the **platform** stack (network, RDS, ALB, cluster, IAM, monitoring,
+  backup, edge). `infra/terraform/service` is the **per-release** stack (task definitions, ECS service, autoscaling,
+  schedules, release SSM params), reading the platform's `service_inputs` output via `terraform_remote_state`.
+* `ops/scripts/deploy/deploy.sh`: platform apply, production snapshot, service apply with the new tools image,
+  migrate task, service apply with the new api image, wait for the ECS deployment, smoke test, auto-rollback by
+  re-applying the previous digests.
+* Only staging is deployed; production jobs are gated by the repo variable `ENABLE_PRODUCTION == 'true'`.
 
 ## Verification status (be honest about this in the interview)
 
-Executed: `tofu validate` on bootstrap and both envs, tflint, ansible-lint, yamllint, shellcheck,
-actionlint, backend build/lint and 4 of 5 jest suites, frontend build and 180/180 vitest, and the
-perf-gate selftest against a mock API.
+Executed: `tofu validate` on all four roots; read-only `tofu plan` of the staging platform (157 to add) and
+bootstrap (30 to add) against the real account; both images built (arm64) and tested end to end locally
+(migrate, roles, read-only API as `conduit_app`, health checks, graceful SIGTERM); frontend build and vitest;
+perf-gate selftest. `.terraform.lock.hcl` files contain linux and darwin hashes.
 
-Never run: `plan`/`apply` against AWS, the Packer bake, a live deploy or rollback, a restore, a
-region-loss rehearsal, and Hurl/Playwright against a running backend (Prisma engine downloads were blocked
-in the authoring sandbox). Cost figures in the deck are estimates from memory. `.terraform.lock.hcl`
-files are not committed: run `tofu init` once per root and commit them.
+Not yet run: `tofu apply`, a live ECS deploy, rollback, scheduled backup or restore in AWS; shellcheck,
+actionlint and hadolint since the Fargate change; the amd64 image build; a region-loss rehearsal.
 
 ## Facts about the user's situation
 
@@ -50,71 +60,30 @@ files are not committed: run `tofu init` once per root and commit them.
 - GitHub Free: private repos get 2,000 Actions minutes a month; environment required-reviewers (the production
   approval gate) are listed for public repos on Free. `synthetic.yml` runs every 15 minutes once
   `PRODUCTION_URL` is set, which would exhaust private-repo minutes.
-- The user has a Contabo VPS (could be a self-hosted runner), no AWS account decided yet. A new AWS account gets
-  up to 200 USD of credits for 6 months. Staging costs roughly 5 to 6 USD a day while running.
+- The user has a Contabo VPS (could be a self-hosted runner), and now an AWS account (Free plan, about 140 USD credit, eu-north-1). A new AWS account gets
+  up to 200 USD of credits for 6 months. Staging on Fargate costs roughly 150 to 170 USD a month (about 5 USD a day) while running; stop it with `ops/scripts/runtime/stop.sh staging --stop-db` when idle.
 - Commit trailers when committing from the authoring session were
   `Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>` and a `Claude-Session:` URL. A local session does not need them.
 
-## In progress: containers on ECS Fargate (user chose this; keep BOTH designs)
+## Next steps
 
-Decision: add a second compute path selected by a Terraform variable `compute_mode` (`ec2` default | `ecs`),
-without moving existing files. **No files for this have been written yet**; the plan below comes from reading
-the current code.
-
-1. **Image.** `ops/docker/Dockerfile`, multi-stage, `node:22-bookworm-slim` plus `openssl` and `ca-certificates`.
-   Target `api`: built from `apps/backend` (`npx nx build api`, `npm ci --omit=dev`, `prisma generate`; the schema
-   already generates the `native` engine, which is `debian-openssl-3.0.x` on Debian), non-root user, entrypoint that
-   builds `DATABASE_URL` from injected `DB_HOST/DB_PORT/DB_NAME/DB_USER/DB_PASSWORD` (URL-encode the password,
-   `sslmode=require`, pool settings as in `conduit-bootstrap`), `APP_VERSION` from a build arg, `HOST=0.0.0.0`.
-   Target `tools`: Postgres 16 client, awscli v2, jq, the Prisma CLI at `/opt/conduit/prisma-cli`, the scripts from
-   `ops/scripts/backup/` and `ops/db/roles.sql` at `/usr/local/lib/conduit/`, plus the `prisma/` directory baked in.
-   `ops/scripts/backup/run-migrations.sh` fetches `prisma.tar.gz` from S3; add an optional `CONDUIT_PRISMA_DIR`
-   so it uses the baked copy. `lib.sh` already reads plain environment variables when `/etc/conduit/node.env` is absent.
-2. **Bootstrap** (`infra/terraform/bootstrap/main.tf`): ECR repos `conduit/api` and `conduit/tools` (immutable tags,
-   scan on push, lifecycle policy). Build role gets ECR push. Deploy roles get `ecs:*`, `scheduler:*`, ECR describe;
-   add `ecs:*` to the DenyOtherEnvironment list. `iam:PassRole` is already limited to `conduit-<env>-*` roles, so name
-   the ECS roles `conduit-<env>-ecs-*`.
-3. **`modules/compute`**: add `enable_ec2_nodes` and `target_type` (`instance`|`ip`). Put `count` on the launch
-   templates, ASGs, ASG policies and node IAM (with `moved` blocks); keep the JWT secret, ACM, ALB, listener,
-   target group and guard alarms. Add outputs `target_group_arn`, and make the ASG/role outputs conditional.
-4. **New `modules/ecs`**: cluster, task definitions (`api`; one-off `migrate`; scheduled `backup` at 01:30 UTC
-   daily; `verify` Sundays 05:30 UTC), service attached to the target group (health check `/health`,
-   `/health/ready` for readiness), deployment circuit breaker plus `alarms` using the two guard alarms with
-   rollback, application autoscaling (CPU 50 percent, requests per target), execution and task roles (read the
-   app and JWT secrets, master secret for tools, S3 dumps, KMS), awslogs to the existing log groups,
-   `sg_app` for the API and `sg_ops` for tools tasks, EventBridge Scheduler for the two schedules.
-5. **`modules/monitoring`**: the capacity, CPU, memory and disk alarms and two dashboard widgets reference the
-   ASG. Add `compute_mode`, `ecs_cluster_name`, `ecs_service_name`; use `AWS/ECS` CPU and memory and ALB
-   `HealthyHostCount` for ECS; drop the disk alarm in ECS mode.
-6. **`modules/network`**: add `ecr.api` and `ecr.dkr` to the interface endpoint list (ECS mode only).
-7. **`modules/platform` and `envs/*`**: `compute_mode`, `container_image` (digest URI), `ami_id` optional in ECS mode,
-   SSM parameter `/conduit/<env>/release/image`. `first_deploy` still means desired count 0 until migrated.
-8. **Scripts** (`ops/scripts`): `deploy/deploy-ecs.sh` with the same flow and exit codes as `deploy.sh`
-   (resolve image digest in ECR, snapshot, run the `migrate` task and check its exit code, `tofu apply`,
-   `aws ecs wait services-stable`, smoke test with `--expect-version`, auto-rollback to the previous image);
-   `ci/build-image.sh`; a `compute_mode` helper in `common.sh`; ECS branches or `runtime/ecs/*.sh` for
-   status, scale, stop, start, restart, rollback (stop means desired count 0). Log group names stay the same, so `logs.sh` mostly works.
-9. **Workflows**: `deploy-ecs.yml` gated by a repo variable `COMPUTE_MODE == 'ecs'`, and gate `deploy.yml` the
-   other way so a push never deploys twice. Add a container build job to `ci.yml` (build image, run it against the
-   Postgres service, run Hurl).
-10. **Docs and deck**: describe both variants in README, ARCHITECTURE.md and RUNBOOK.md; add comparison slides
-    (cost, rollout, failure behaviour). Cost reasoning: Fargate list price is about 0.0405 USD per vCPU-hour and
-    0.00445 per GB-hour on x86; right-sized tasks are cheaper than 3 x m6i.large, like for like they are about 20
-    percent dearer; RDS, NAT, ALB and CloudWatch dominate the bill either way.
+1. `tofu apply` the bootstrap stack (state bucket, OIDC roles, ECR), set the GitHub repository variables.
+2. `ops/scripts/ci/build-images.sh <sha> --push`, `package-release.sh` / `upload-release.sh` for the frontend.
+3. `ops/scripts/deploy/deploy.sh staging <sha>` then `ops/scripts/deploy/frontend-release.sh`.
+4. Re-enable GitHub Actions once a manual deploy works.
 
 ## Checks to run after changes
 
 ```bash
 tofu fmt -check -recursive infra/terraform
-for d in bootstrap envs/staging envs/production; do (cd infra/terraform/$d && tofu init -backend=false && tofu validate && tflint); done
-find ops infra -name '*.sh' | xargs shellcheck -x
+for d in bootstrap envs/staging envs/production service; do (cd infra/terraform/$d && tofu init -backend=false && tofu validate && tflint); done
+find ops -name '*.sh' | xargs shellcheck -x
+hadolint ops/docker/Dockerfile
 actionlint
-(cd infra/ansible && ansible-lint)
-yamllint .github infra/ansible
 bash ops/tests/perf/selftest.sh
 ```
 
-Tools used in the authoring sandbox: OpenTofu, tflint, k6, hurl, actionlint, shellcheck, ansible-lint, yamllint.
+Tools: OpenTofu, tflint, Docker (buildx), k6, hurl, actionlint, shellcheck, hadolint.
 
 ## Other options the user considered (for the interview discussion)
 

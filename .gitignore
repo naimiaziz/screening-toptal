@@ -59,9 +59,6 @@ crash.log
 *.auto.tfvars
 !infra/terraform/envs/*/terraform.tfvars
 dist/
-.packer.d/
-packer_cache/
-infra/packer/manifest.json
 **/__pycache__/
 *.pyc
 .venv/

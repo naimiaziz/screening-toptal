@@ -2,7 +2,7 @@
 # Proves that backups are *restorable*, not merely present:
 #   latest dump is fresh -> checksum matches -> archive readable ->
 #   restored into a scratch database -> schema + data sanity checks -> scratch DB dropped.
-# Runs weekly on the ops node (conduit-backup-verify.timer). Emits RestoreVerified;
+# Runs weekly as a scheduled ECS task (EventBridge Scheduler). Emits RestoreVerified;
 # a CloudWatch alarm fires when no verification succeeded for 8 days.
 set -Eeuo pipefail
 HERE="$(dirname "$(readlink -f "$0")")"
