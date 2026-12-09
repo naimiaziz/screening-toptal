@@ -157,6 +157,8 @@ jobs:
             echo "::endgroup::"
           done
       - name: tflint
+        env:
+          TF_WORKSPACE: staging # platform/service need a config/<workspace>.yml, like validate above
         run: |
           tflint --init
           tflint --recursive --minimum-failure-severity=error
