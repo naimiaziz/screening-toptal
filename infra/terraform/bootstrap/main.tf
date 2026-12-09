@@ -238,8 +238,10 @@ data "aws_iam_openid_connect_provider" "github" {
 # trust policy factory: which workflow contexts may assume which role
 data "aws_iam_policy_document" "trust" {
   for_each = {
-    plan       = ["repo:${local.repo}:pull_request"]
-    build      = ["repo:${local.repo}:ref:refs/heads/${var.default_branch}"]
+    plan = ["repo:${local.repo}:pull_request"]
+    # any branch of THIS repo may publish images (CI pushes them after the tests pass);
+    # fork pull requests never match (their token subject is ":pull_request")
+    build      = ["repo:${local.repo}:ref:refs/heads/*"]
     staging    = ["repo:${local.repo}:environment:staging"]
     production = ["repo:${local.repo}:environment:production"]
   }
@@ -256,7 +258,7 @@ data "aws_iam_policy_document" "trust" {
       values   = ["sts.amazonaws.com"]
     }
     condition {
-      test     = "StringEquals"
+      test     = "StringLike" # exact values still match exactly; only "build" uses a wildcard
       variable = "token.actions.githubusercontent.com:sub"
       values   = each.value
     }

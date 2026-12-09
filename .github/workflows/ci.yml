@@ -1,7 +1,8 @@
 name: CI
 
 # Every pull request (and every push to a non-default branch) must be green before merge.
-# Nothing here needs AWS credentials except the read-only `terraform-plan` job.
+# AWS credentials are used only by the read-only `terraform-plan` job and by `publish-images`
+# (pushes the tested images of every branch push to ECR, tagged with the commit sha).
 on:
   pull_request:
   push:
@@ -71,7 +72,7 @@ jobs:
   # least-privilege role, migrated by the tools image, checked with the API contract tests.
   api-integration:
     name: API contract tests on the release images
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04-arm # same architecture as the Fargate tasks (ARM64)
     services:
       postgres:
         image: postgres:16
@@ -123,6 +124,39 @@ jobs:
       - name: API log
         if: always()
         run: docker logs --tail 50 api || true
+
+  # ------------------------------------------------------------------ publish
+  # Branch pushes only (never fork PRs): once the code is tested, push the api and tools
+  # images to ECR tagged with the commit sha. Tags are immutable, so a sha is built once;
+  # the Deploy workflow reuses these images instead of rebuilding them.
+  publish-images:
+    name: Publish images to ECR
+    needs: [backend, api-integration]
+    if: github.event_name == 'push' && vars.AWS_ROLE_BUILD != ''
+    runs-on: ubuntu-24.04-arm # native Graviton (ARM64) builds
+    permissions:
+      id-token: write
+      contents: read
+    env:
+      AWS_REGION: ${{ vars.AWS_REGION || 'eu-north-1' }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_BUILD }}
+          aws-region: ${{ env.AWS_REGION }}
+      - uses: docker/setup-buildx-action@v3
+      - name: Build and push api + tools (skipped if this sha is already in ECR)
+        run: ops/scripts/ci/build-images.sh "$GITHUB_SHA" --push
+      - name: Summary
+        run: |
+          {
+            echo "### Images for \`${GITHUB_SHA::7}\`"
+            for r in api tools; do
+              echo "- \`$(aws ecr describe-images --repository-name "conduit/$r" --image-ids "imageTag=$GITHUB_SHA" \
+                --query 'imageDetails[0].imageDigest' --output text)\` conduit/$r"
+            done
+          } >> "$GITHUB_STEP_SUMMARY"
 
   migrations:
     name: Migrations are expand-only

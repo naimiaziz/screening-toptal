@@ -43,7 +43,7 @@ jobs:
   # ===================================================================== build
   build:
     name: Build images and frontend
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04-arm # native Graviton (ARM64) image builds; free for public repos
     timeout-minutes: 45
     permissions:
       id-token: write
@@ -70,7 +70,7 @@ jobs:
       - name: Build and push the api and tools images (skipped if the sha is already in ECR)
         env:
           SHA: ${{ steps.sha.outputs.sha }}
-          IMAGE_PLATFORM: ${{ vars.IMAGE_PLATFORM || 'linux/amd64' }}
+          IMAGE_PLATFORM: ${{ vars.IMAGE_PLATFORM || 'linux/arm64' }}
         run: ops/scripts/ci/build-images.sh "$SHA" --push
       - name: Is the frontend of this commit already published?
         id: existing

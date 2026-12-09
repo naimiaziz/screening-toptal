@@ -10,9 +10,10 @@
 # repositories have immutable tags, so an image that already exists for <sha> is
 # kept as it is (re-running the pipeline for a commit never rebuilds it).
 #
-# IMAGE_PLATFORM (default linux/amd64) must match cpu_architecture in infra/terraform/config/*.yaml
-# (X86_64 -> linux/amd64, ARM64 -> linux/arm64). On an Apple Silicon laptop amd64
-# images are built under emulation: slower, but identical to what CI builds.
+# IMAGE_PLATFORM (default linux/arm64, Graviton) must match cpu_architecture in
+# infra/terraform/config/*.yaml (ARM64 -> linux/arm64, X86_64 -> linux/amd64).
+# Build on a machine of the same architecture (Apple Silicon, ubuntu-24.04-arm runners);
+# a foreign architecture works under emulation but is much slower.
 set -Eeuo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 # shellcheck source=ops/scripts/common.sh
@@ -22,7 +23,7 @@ need docker
 sha="${1:?usage: build-images.sh <git-sha> [--push]}"
 push=0
 [ "${2:-}" = "--push" ] && push=1
-platform="${IMAGE_PLATFORM:-linux/amd64}"
+platform="${IMAGE_PLATFORM:-linux/arm64}"
 
 if [ "$push" = 1 ]; then
   need aws
