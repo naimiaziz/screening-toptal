@@ -8,7 +8,14 @@ variable "region" {
 }
 
 variable "dr_region" {
-  type = string
+  description = "Second region for backup copies. Only used when enable_dr_copy is true."
+  type        = string
+}
+
+variable "enable_dr_copy" {
+  description = "Copy backups and dumps to dr_region. False on accounts locked to one region."
+  type        = bool
+  default     = true
 }
 
 variable "repository" {

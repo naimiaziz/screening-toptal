@@ -75,6 +75,7 @@ module "backup" {
   daily_retention_days   = var.backup_daily_retention_days
   monthly_retention_days = var.backup_monthly_retention_days
   enable_vault_lock      = var.backup_vault_lock
+  enable_dr_copy         = var.backup_dr_copy
   force_destroy          = var.ephemeral
 }
 

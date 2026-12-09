@@ -2,9 +2,10 @@
 #
 #   1. RDS automated backups + PITR (35 days)               -> modules/database
 #   2. AWS Backup daily snapshot (35 d) + monthly (1 y),
-#      copied to a vault in a second region                  -> this module
+#      copied to a vault in a second region (enable_dr_copy) -> this module
 #   3. Daily logical dump (pg_dump) written to a versioned,
-#      KMS-encrypted bucket that is replicated cross-region  -> this module +
+#      KMS-encrypted bucket, replicated cross-region when
+#      enable_dr_copy is true                                -> this module +
 #      ops/scripts/backup/db-backup.sh (runs on the ops node)
 #   4. Weekly automated restore test with metrics + alarms   -> ops/scripts/backup/verify-backup.sh
 #
@@ -15,12 +16,17 @@ data "aws_caller_identity" "current" {}
 
 locals {
   account_id = data.aws_caller_identity.current.account_id
+  # Cross-region copies are optional: some accounts (e.g. AWS Free plan accounts
+  # locked to a home region) cannot use a second region.
+  dr_count = var.enable_dr_copy ? 1 : 0
 }
 
 # ---------------------------------------------------------------------------
 # DR region key + vault
 # ---------------------------------------------------------------------------
 resource "aws_kms_key" "dr" {
+  count = local.dr_count
+
   provider                = aws.dr
   description             = "${var.name} disaster-recovery key (backups, dump replicas)"
   enable_key_rotation     = true
@@ -28,9 +34,11 @@ resource "aws_kms_key" "dr" {
 }
 
 resource "aws_kms_alias" "dr" {
+  count = local.dr_count
+
   provider      = aws.dr
   name          = "alias/${var.name}-dr"
-  target_key_id = aws_kms_key.dr.key_id
+  target_key_id = aws_kms_key.dr[0].key_id
 }
 
 resource "aws_backup_vault" "primary" {
@@ -39,9 +47,11 @@ resource "aws_backup_vault" "primary" {
 }
 
 resource "aws_backup_vault" "dr" {
+  count = local.dr_count
+
   provider    = aws.dr
   name        = "${var.name}-vault-dr"
-  kms_key_arn = aws_kms_key.dr.arn
+  kms_key_arn = aws_kms_key.dr[0].arn
 }
 
 # Optional WORM protection against ransomware / malicious deletion. Without
@@ -95,10 +105,13 @@ resource "aws_backup_plan" "this" {
     lifecycle {
       delete_after = var.daily_retention_days
     }
-    copy_action {
-      destination_vault_arn = aws_backup_vault.dr.arn
-      lifecycle {
-        delete_after = var.daily_retention_days
+    dynamic "copy_action" {
+      for_each = var.enable_dr_copy ? [1] : []
+      content {
+        destination_vault_arn = aws_backup_vault.dr[0].arn
+        lifecycle {
+          delete_after = var.daily_retention_days
+        }
       }
     }
   }
@@ -112,10 +125,13 @@ resource "aws_backup_plan" "this" {
     lifecycle {
       delete_after = var.monthly_retention_days
     }
-    copy_action {
-      destination_vault_arn = aws_backup_vault.dr.arn
-      lifecycle {
-        delete_after = var.monthly_retention_days
+    dynamic "copy_action" {
+      for_each = var.enable_dr_copy ? [1] : []
+      content {
+        destination_vault_arn = aws_backup_vault.dr[0].arn
+        lifecycle {
+          delete_after = var.monthly_retention_days
+        }
       }
     }
   }
@@ -212,14 +228,18 @@ resource "aws_s3_bucket_policy" "dumps" {
 }
 
 resource "aws_s3_bucket" "dumps_dr" {
+  count = local.dr_count
+
   provider      = aws.dr
   bucket        = "${var.name}-db-dumps-dr-${local.account_id}"
   force_destroy = var.force_destroy
 }
 
 resource "aws_s3_bucket_public_access_block" "dumps_dr" {
+  count = local.dr_count
+
   provider                = aws.dr
-  bucket                  = aws_s3_bucket.dumps_dr.id
+  bucket                  = aws_s3_bucket.dumps_dr[0].id
   block_public_acls       = true
   block_public_policy     = true
   ignore_public_acls      = true
@@ -227,28 +247,34 @@ resource "aws_s3_bucket_public_access_block" "dumps_dr" {
 }
 
 resource "aws_s3_bucket_versioning" "dumps_dr" {
+  count = local.dr_count
+
   provider = aws.dr
-  bucket   = aws_s3_bucket.dumps_dr.id
+  bucket   = aws_s3_bucket.dumps_dr[0].id
   versioning_configuration {
     status = "Enabled"
   }
 }
 
 resource "aws_s3_bucket_server_side_encryption_configuration" "dumps_dr" {
+  count = local.dr_count
+
   provider = aws.dr
-  bucket   = aws_s3_bucket.dumps_dr.id
+  bucket   = aws_s3_bucket.dumps_dr[0].id
   rule {
     bucket_key_enabled = true
     apply_server_side_encryption_by_default {
       sse_algorithm     = "aws:kms"
-      kms_master_key_id = aws_kms_key.dr.arn
+      kms_master_key_id = aws_kms_key.dr[0].arn
     }
   }
 }
 
 resource "aws_s3_bucket_lifecycle_configuration" "dumps_dr" {
+  count = local.dr_count
+
   provider = aws.dr
-  bucket   = aws_s3_bucket.dumps_dr.id
+  bucket   = aws_s3_bucket.dumps_dr[0].id
   rule {
     id     = "retain-then-expire"
     status = "Enabled"
@@ -267,6 +293,8 @@ resource "aws_s3_bucket_lifecycle_configuration" "dumps_dr" {
 }
 
 data "aws_iam_policy_document" "replication_assume" {
+  count = local.dr_count
+
   statement {
     actions = ["sts:AssumeRole"]
     principals {
@@ -277,6 +305,8 @@ data "aws_iam_policy_document" "replication_assume" {
 }
 
 data "aws_iam_policy_document" "replication" {
+  count = local.dr_count
+
   statement {
     actions   = ["s3:GetReplicationConfiguration", "s3:ListBucket"]
     resources = [aws_s3_bucket.dumps.arn]
@@ -290,7 +320,7 @@ data "aws_iam_policy_document" "replication" {
   }
   statement {
     actions   = ["s3:ReplicateObject", "s3:ReplicateDelete", "s3:ReplicateTags"]
-    resources = ["${aws_s3_bucket.dumps_dr.arn}/*"]
+    resources = ["${aws_s3_bucket.dumps_dr[0].arn}/*"]
   }
   statement {
     actions   = ["kms:Decrypt"]
@@ -298,24 +328,30 @@ data "aws_iam_policy_document" "replication" {
   }
   statement {
     actions   = ["kms:Encrypt", "kms:GenerateDataKey"]
-    resources = [aws_kms_key.dr.arn]
+    resources = [aws_kms_key.dr[0].arn]
   }
 }
 
 resource "aws_iam_role" "replication" {
+  count = local.dr_count
+
   name               = "${var.name}-dumps-replication"
-  assume_role_policy = data.aws_iam_policy_document.replication_assume.json
+  assume_role_policy = data.aws_iam_policy_document.replication_assume[0].json
 }
 
 resource "aws_iam_role_policy" "replication" {
+  count = local.dr_count
+
   name   = "replicate-dumps"
-  role   = aws_iam_role.replication.id
-  policy = data.aws_iam_policy_document.replication.json
+  role   = aws_iam_role.replication[0].id
+  policy = data.aws_iam_policy_document.replication[0].json
 }
 
 resource "aws_s3_bucket_replication_configuration" "dumps" {
+  count = local.dr_count
+
   bucket = aws_s3_bucket.dumps.id
-  role   = aws_iam_role.replication.arn
+  role   = aws_iam_role.replication[0].arn
 
   rule {
     id     = "dumps-to-dr"
@@ -333,10 +369,10 @@ resource "aws_s3_bucket_replication_configuration" "dumps" {
     }
 
     destination {
-      bucket        = aws_s3_bucket.dumps_dr.arn
+      bucket        = aws_s3_bucket.dumps_dr[0].arn
       storage_class = "STANDARD_IA"
       encryption_configuration {
-        replica_kms_key_id = aws_kms_key.dr.arn
+        replica_kms_key_id = aws_kms_key.dr[0].arn
       }
     }
   }

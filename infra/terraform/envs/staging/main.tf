@@ -15,6 +15,7 @@ module "platform" {
   ami_id           = var.ami_id
   release_sha      = var.release_sha
   artifacts_bucket = var.artifacts_bucket
+  backup_dr_copy   = var.enable_dr_copy
 
   domain_name     = var.domain_name
   route53_zone_id = var.route53_zone_id

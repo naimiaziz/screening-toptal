@@ -161,3 +161,9 @@ variable "waf_auth_rate_limit_per_5min" {
   type        = number
   default     = 100
 }
+
+variable "backup_dr_copy" {
+  description = "Copy backups and replicate dumps to the dr region (see modules/backup)."
+  type        = bool
+  default     = true
+}

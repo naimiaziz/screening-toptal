@@ -41,3 +41,9 @@ variable "force_destroy" {
   type    = bool
   default = false
 }
+
+variable "enable_dr_copy" {
+  description = "Copy AWS Backup recovery points and replicate the dump bucket to the second (dr) region. Turn off when the account cannot use a second region."
+  type        = bool
+  default     = true
+}

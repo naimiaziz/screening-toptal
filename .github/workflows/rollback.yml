@@ -20,7 +20,7 @@ permissions:
   contents: read
 
 env:
-  AWS_REGION: ${{ vars.AWS_REGION || 'eu-west-1' }}
+  AWS_REGION: ${{ vars.AWS_REGION || 'eu-north-1' }}
 
 jobs:
   rollback:

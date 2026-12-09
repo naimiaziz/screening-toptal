@@ -225,7 +225,7 @@ jobs:
       - uses: aws-actions/configure-aws-credentials@v4
         with:
           role-to-assume: ${{ vars.AWS_ROLE_PLAN }}
-          aws-region: ${{ vars.AWS_REGION || 'eu-west-1' }}
+          aws-region: ${{ vars.AWS_REGION || 'eu-north-1' }}
       - name: Plan against the current release (no AMI change)
         id: plan
         working-directory: infra/terraform/envs/${{ matrix.environment }}

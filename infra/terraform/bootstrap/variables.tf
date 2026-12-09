@@ -1,13 +1,13 @@
 variable "region" {
   description = "Primary AWS region."
   type        = string
-  default     = "eu-west-1"
+  default     = "eu-north-1"
 }
 
 variable "dr_region" {
   description = "Second region used for backup copies (must match envs/*/terraform.tfvars)."
   type        = string
-  default     = "eu-central-1"
+  default     = "eu-north-1"
 }
 
 variable "github_repo" {

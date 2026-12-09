@@ -7,7 +7,7 @@ output "dumps_bucket_arn" {
 }
 
 output "dumps_dr_bucket" {
-  value = aws_s3_bucket.dumps_dr.id
+  value = var.enable_dr_copy ? aws_s3_bucket.dumps_dr[0].id : null
 }
 
 output "vault_name" {
@@ -15,5 +15,5 @@ output "vault_name" {
 }
 
 output "dr_vault_name" {
-  value = aws_backup_vault.dr.name
+  value = var.enable_dr_copy ? aws_backup_vault.dr[0].name : null
 }
