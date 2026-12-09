@@ -92,6 +92,8 @@ jobs:
               infra/terraform/*/*) layers="$(echo "$f" | cut -d/ -f3)" ;;
             esac
             for l in $layers; do
+              # only real stacks: deleted or unknown folders (old platform/, config/...) are ignored
+              case " $all " in *" $l "*) ;; *) continue ;; esac
               for e in "${envs[@]}"; do
                 if [ "$scope" = all ] || [ "$scope" = "$e" ]; then add "$l" "$e"; fi
               done
