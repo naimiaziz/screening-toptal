@@ -1,8 +1,8 @@
 name: CI
 
 # Every pull request (and every push to a non-default branch) must be green before merge.
-# AWS credentials are used only by `publish-images` (pushes the tested images of every branch
-# push to ECR). Terraform plans run in terraform.yml, only when Terraform code changes.
+# AWS credentials are used only by `publish` (publishes the tested release of every branch
+# push: images to ECR, frontend + SBOM to S3). Terraform plans run in terraform.yml, only when Terraform code changes.
 on:
   pull_request:
   push:
@@ -66,6 +66,18 @@ jobs:
         run: npx vitest run
       - name: Production build (fails when bundle budgets in angular.json are exceeded)
         run: npx ng build --configuration production
+      # the tested bundle is the release: publish uploads it, Deploy never rebuilds it
+      - name: Package the release bundle
+        if: github.event_name == 'push'
+        run: |
+          mkdir -p "$GITHUB_WORKSPACE/dist"
+          tar -czf "$GITHUB_WORKSPACE/dist/frontend-$GITHUB_SHA.tar.gz" -C dist/angular-conduit/browser .
+      - uses: actions/upload-artifact@v4
+        if: github.event_name == 'push'
+        with:
+          name: frontend-release
+          path: dist/frontend-*.tar.gz
+          retention-days: 7
 
   # The real deployable images, exercised the way ECS runs them: the api image started
   # through its entrypoint with the DB_* variables ECS injects, connecting as the
@@ -126,12 +138,13 @@ jobs:
         run: docker logs --tail 50 api || true
 
   # ------------------------------------------------------------------ publish
-  # Branch pushes only (never fork PRs): once the code is tested, push the api and tools
-  # images to ECR tagged with the commit sha. Tags are immutable, so a sha is built once;
-  # the Deploy workflow reuses these images instead of rebuilding them.
-  publish-images:
-    name: Publish images to ECR
-    needs: [backend, api-integration]
+  # Branch pushes only (never fork PRs): once the code is tested, publish the release of
+  # this commit - api + tools images to ECR (tags <sha>, <short>, tree-<tree>), the frontend
+  # bundle built above and the SBOM to s3://conduit-artifacts-<acct>/releases/<sha>/.
+  # Deploy (main) reuses it through the tree hash (promote-release.sh) instead of rebuilding.
+  publish:
+    name: Publish release (images, frontend, SBOM)
+    needs: [backend, frontend, api-integration]
     if: github.event_name == 'push' && vars.AWS_ROLE_BUILD != ''
     runs-on: ubuntu-24.04-arm # native Graviton (ARM64) builds
     permissions:
@@ -148,14 +161,29 @@ jobs:
       - uses: docker/setup-buildx-action@v3
       - name: Build and push api + tools (skipped if this sha is already in ECR)
         run: ops/scripts/ci/build-images.sh "$GITHUB_SHA" --push
+      - uses: actions/download-artifact@v4
+        with:
+          name: frontend-release
+          path: dist
+      - name: Publish the frontend bundle
+        run: ops/scripts/ci/upload-release.sh "$GITHUB_SHA"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - name: Software bill of materials (API production dependencies)
+        run: |
+          (cd apps/backend && npm sbom --package-lock-only --omit=dev --sbom-format cyclonedx) > "dist/sbom.cdx.json"
+          aws s3 cp --only-show-errors dist/sbom.cdx.json \
+            "s3://conduit-artifacts-$(aws sts get-caller-identity --query Account --output text)/releases/$GITHUB_SHA/sbom.cdx.json"
       - name: Summary
         run: |
           {
-            echo "### Images for \`${GITHUB_SHA::7}\`"
+            echo "### Release \`${GITHUB_SHA::7}\`"
             for r in api tools; do
               echo "- \`$(aws ecr describe-images --repository-name "conduit/$r" --image-ids "imageTag=$GITHUB_SHA" \
                 --query 'imageDetails[0].imageDigest' --output text)\` conduit/$r"
             done
+            echo "- frontend + SBOM: releases/$GITHUB_SHA/"
           } >> "$GITHUB_STEP_SUMMARY"
 
   migrations:

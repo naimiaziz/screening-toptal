@@ -111,10 +111,30 @@ full_sha() { # sha | short-sha
     echo "$1"
     return
   fi
+  # one image can carry several commit tags (promoted releases): pick the one this short sha abbreviates
   # shellcheck disable=SC2016  # the backticks are a JMESPath literal, not shell
   full="$(aws ecr describe-images --repository-name conduit/api --image-ids "imageTag=$1" \
-    --query 'imageDetails[0].imageTags[?length(@) >= `40`] | [0]' --output text 2>/dev/null || true)"
+    --query "imageDetails[0].imageTags[?starts_with(@, '$1') && length(@) >= \`40\`] | [0]" \
+    --output text 2>/dev/null || true)"
   if [ -n "$full" ] && [ "$full" != None ]; then echo "$full"; else echo "$1"; fi
+}
+
+# Git tree hash of a commit: identical code gives the identical tree, whatever the commit
+# (a merge or squash commit on main has the tree of the tested branch head when that
+# branch was up to date). Images are also tagged tree-<hash> so main can reuse them.
+tree_of() { git -C "$REPO_ROOT" rev-parse "$1^{tree}" 2>/dev/null; }
+
+ecr_has_tag() { # repo tag
+  aws ecr describe-images --repository-name "$1" --image-ids "imageTag=$2" >/dev/null 2>&1
+}
+
+# Add a tag to an existing image (same manifest, nothing rebuilt or re-uploaded).
+ecr_add_tag() { # repo existing-tag new-tag
+  local manifest
+  ecr_has_tag "$1" "$3" && return 0
+  manifest="$(aws ecr batch-get-image --repository-name "$1" --image-ids "imageTag=$2" \
+    --query 'images[0].imageManifest' --output text)"
+  aws ecr put-image --repository-name "$1" --image-tag "$3" --image-manifest "$manifest" >/dev/null
 }
 
 # sha256sum (Linux) or shasum -a 256 (macOS); same output format.

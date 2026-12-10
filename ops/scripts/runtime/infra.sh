@@ -102,6 +102,16 @@ case "$action" in
       fi
       [ "$only" = service ] && exit 0
     fi
+    # one layer only: everything built on it must be gone first
+    if [ -n "$only" ]; then
+      above=0
+      for l in "${PLATFORM_LAYERS[@]}" service; do
+        if [ "$above" = 1 ] && layer_deployed "$env" "$l"; then
+          die "layer '$l' is still deployed on top of '$only': destroy it first (or destroy everything)" 2
+        fi
+        [ "$l" = "$only" ] && above=1
+      done
+    fi
     # layers in reverse order
     for ((i = ${#layers[@]} - 1; i >= 0; i--)); do
       layer="${layers[$i]}"

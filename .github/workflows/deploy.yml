@@ -2,7 +2,7 @@ name: Deploy
 
 # Continuous delivery pipeline: every commit that lands on main is built once and promoted
 #
-#   build (container images + frontend + SBOM)
+#   build (reuse the images + frontend + SBOM CI published for this code; build only if missing)
 #     -> staging: migrate (ECS task), rolling ECS deployment, smoke
 #          -> API contract tests (Hurl) | browser tests (Playwright)
 #               -> load test + performance-regression gate (k6)
@@ -42,7 +42,7 @@ env:
 jobs:
   # ===================================================================== build
   build:
-    name: Build images and frontend
+    name: Release artifacts (reuse CI build)
     runs-on: ubuntu-24.04-arm # native Graviton (ARM64) image builds; free for public repos
     timeout-minutes: 45
     permissions:
@@ -57,7 +57,7 @@ jobs:
           INPUT_SHA: ${{ inputs.sha }}
         run: |
           sha="${INPUT_SHA:-$GITHUB_SHA}"
-          [[ "$sha" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::'$sha' is not a full commit sha"; exit 1; }
+          [[ "$sha" =~ ^([0-9a-f]{40}|[0-9a-f]{64})$ ]] || { echo "::error::'$sha' is not a full commit sha (40 or 64 hex chars)"; exit 1; }
           echo "sha=$sha" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@v7
         with:
@@ -66,47 +66,46 @@ jobs:
         with:
           role-to-assume: ${{ vars.AWS_ROLE_BUILD }}
           aws-region: ${{ env.AWS_REGION }}
+      # CI already built and tested this code on the branch: reuse that release (same git tree)
+      - name: Reuse the release CI built for this code
+        id: reuse
+        env:
+          SHA: ${{ steps.sha.outputs.sha }}
+        run: |
+          rc=0
+          ops/scripts/ci/promote-release.sh "$SHA" || rc=$?
+          case "$rc" in
+            0) echo "reused=true" >> "$GITHUB_OUTPUT" ;;
+            3) echo "reused=false" >> "$GITHUB_OUTPUT"
+               echo "::notice::no CI build of this code (branch was behind main or pushed to main directly): building it now" ;;
+            *) exit "$rc" ;;
+          esac
+
+      # Fallback only: same steps as CI's publish job
       - uses: docker/setup-buildx-action@v3
-      - name: Build and push the api and tools images (skipped if the sha is already in ECR)
+        if: steps.reuse.outputs.reused == 'false'
+      - name: Build and push the api and tools images
+        if: steps.reuse.outputs.reused == 'false'
         env:
           SHA: ${{ steps.sha.outputs.sha }}
           IMAGE_PLATFORM: ${{ vars.IMAGE_PLATFORM || 'linux/arm64' }}
         run: ops/scripts/ci/build-images.sh "$SHA" --push
-      - name: Is the frontend of this commit already published?
-        id: existing
-        env:
-          SHA: ${{ steps.sha.outputs.sha }}
-        run: |
-          bucket="conduit-artifacts-$(aws sts get-caller-identity --query Account --output text)"
-          if aws s3api head-object --bucket "$bucket" --key "releases/$SHA/frontend.tar.gz" >/dev/null 2>&1; then
-            echo "found=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "found=false" >> "$GITHUB_OUTPUT"
-          fi
       - uses: oven-sh/setup-bun@v2
-        if: steps.existing.outputs.found == 'false'
+        if: steps.reuse.outputs.reused == 'false'
       - uses: actions/setup-node@v4
+        if: steps.reuse.outputs.reused == 'false'
         with:
           node-version: ${{ env.NODE_VERSION }}
-      - name: Package and publish the frontend
-        if: steps.existing.outputs.found == 'false'
+      - name: Package and publish the frontend, SBOM
+        if: steps.reuse.outputs.reused == 'false'
         env:
           SHA: ${{ steps.sha.outputs.sha }}
         run: |
           ops/scripts/ci/package-release.sh "$SHA"
           ops/scripts/ci/upload-release.sh "$SHA"
-      - name: Software bill of materials (API production dependencies)
-        env:
-          SHA: ${{ steps.sha.outputs.sha }}
-        run: |
-          mkdir -p dist
-          (cd apps/backend && npm sbom --package-lock-only --omit=dev --sbom-format cyclonedx) > "dist/sbom-$SHA.cdx.json"
-          aws s3 cp --only-show-errors "dist/sbom-$SHA.cdx.json" "s3://conduit-artifacts-$(aws sts get-caller-identity --query Account --output text)/releases/$SHA/sbom.cdx.json"
-      - uses: actions/upload-artifact@v4
-        with:
-          name: sbom-${{ steps.sha.outputs.sha }}
-          path: dist/sbom-*.cdx.json
-          retention-days: 90
+          (cd apps/backend && npm sbom --package-lock-only --omit=dev --sbom-format cyclonedx) > dist/sbom.cdx.json
+          aws s3 cp --only-show-errors dist/sbom.cdx.json \
+            "s3://conduit-artifacts-$(aws sts get-caller-identity --query Account --output text)/releases/$SHA/sbom.cdx.json"
 
   # ===================================================================== staging
   staging:

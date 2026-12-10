@@ -1,1 +1,4 @@
+# AWS Free plan: automated backups (point-in-time recovery) are limited to 1 day.
+# Longer protection comes from AWS Backup (daily/monthly) and the nightly pg_dump to S3.
+db_backup_retention_days: 1
 ephemeral: true

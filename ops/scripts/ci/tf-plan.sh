@@ -31,13 +31,13 @@ lower=("${PLATFORM_LAYERS[@]}")
 for l in "${lower[@]}"; do
   [ "$l" = "$stack" ] && break
   if ! layer_deployed "$env" "$l"; then
-    echo "$stack/$env: not plannable yet - lower layer '$l' is not applied" | tee "$out"
+    echo "$stack/$env: not plannable yet - lower layer '$l' is not applied" >"$out"
     exit 0
   fi
 done
 
 if ! tf_use "$stack" "$env"; then
-  echo "$stack/$env: workspace not created yet - not deployed, nothing to plan" | tee "$out"
+  echo "$stack/$env: workspace not created yet - not deployed, nothing to plan" >"$out"
   exit 0
 fi
 
@@ -47,7 +47,7 @@ if [ "$stack" != service ]; then
 else
   api="$(param api-image)"
   if [ -z "$api" ] || [ "$api" = None ]; then
-    echo "service/$env: no release deployed yet - nothing to plan" | tee "$out"
+    echo "service/$env: no release deployed yet - nothing to plan" >"$out"
     exit 0
   fi
   # plan the code change against the release that is running now

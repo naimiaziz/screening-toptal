@@ -1,0 +1,42 @@
+name: Infrastructure layer
+
+# One platform layer, one environment: plan or apply (called by infra.yml, one job per layer).
+on:
+  workflow_call:
+    inputs:
+      environment: { type: string, required: true }
+      action: { type: string, required: true } # plan | apply
+      layer: { type: string, required: true }
+
+permissions:
+  contents: read
+
+jobs:
+  layer:
+    name: ${{ inputs.action }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    environment: ${{ inputs.environment }}
+    permissions:
+      id-token: write
+      contents: read
+    env:
+      AWS_REGION: ${{ vars.AWS_REGION || 'eu-north-1' }}
+      AWS_DR_REGION: ${{ vars.AWS_DR_REGION }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: opentofu/setup-opentofu@v1
+        with:
+          tofu_version: '1.10.6'
+          tofu_wrapper: false
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ inputs.environment == 'production' && vars.AWS_ROLE_PRODUCTION || vars.AWS_ROLE_STAGING }}
+          aws-region: ${{ env.AWS_REGION }}
+          role-duration-seconds: 7200
+      - name: ${{ inputs.action }} ${{ inputs.layer }}
+        env:
+          ENVIRONMENT: ${{ inputs.environment }}
+          ACTION: ${{ inputs.action }}
+          LAYER: ${{ inputs.layer }}
+        run: ops/scripts/runtime/infra.sh "$ENVIRONMENT" "$ACTION" --yes --layer "$LAYER"
