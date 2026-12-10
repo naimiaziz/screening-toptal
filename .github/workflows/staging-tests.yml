@@ -54,7 +54,7 @@ jobs:
           CI: 'true'
           E2E_BASE_URL: ${{ inputs.url }}
         run: npx playwright test --grep-invert @security
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: playwright-report
@@ -94,7 +94,7 @@ jobs:
           SLO_SCALE: ${{ vars.PERF_SLO_SCALE || '1' }}
           PERF_OUT_DIR: ${{ runner.temp }}/perf
         run: ops/tests/perf/run-perf.sh "$URL" staging "$SHA" --update-baseline
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: k6-summary
