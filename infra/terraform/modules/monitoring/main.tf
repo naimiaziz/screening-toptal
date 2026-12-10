@@ -381,14 +381,17 @@ resource "aws_cloudwatch_metric_alarm" "backup_missed" {
 }
 
 resource "aws_cloudwatch_metric_alarm" "restore_verify_missed" {
-  alarm_name          = "${var.name}-restore-verification-missed"
-  alarm_description   = "No successful restore verification in the last 8 days"
+  alarm_name = "${var.name}-restore-verification-missed"
+  # CloudWatch looks back at most 7 days (evaluation_periods x period <= 604800 s); the
+  # verification runs twice a week (service/config verify_schedule), so one missed run is
+  # tolerated and two in a row alarm.
+  alarm_description   = "No successful restore verification in the last 7 days"
   namespace           = "Conduit/Backup"
   metric_name         = "RestoreVerified"
   statistic           = "Sum"
   period              = 86400
-  evaluation_periods  = 8
-  datapoints_to_alarm = 8
+  evaluation_periods  = 7
+  datapoints_to_alarm = 7
   threshold           = 1
   comparison_operator = "LessThanThreshold"
   treat_missing_data  = "breaching"

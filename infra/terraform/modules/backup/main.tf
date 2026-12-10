@@ -44,6 +44,8 @@ resource "aws_kms_alias" "dr" {
 resource "aws_backup_vault" "primary" {
   name        = "${var.name}-vault"
   kms_key_arn = var.kms_key_arn
+  # ephemeral environments (staging): deleted with their recovery points on destroy
+  force_destroy = var.force_destroy
 }
 
 resource "aws_backup_vault" "dr" {
@@ -52,6 +54,8 @@ resource "aws_backup_vault" "dr" {
   provider    = aws.dr
   name        = "${var.name}-vault-dr"
   kms_key_arn = aws_kms_key.dr[0].arn
+  # ephemeral environments (staging): deleted with their recovery points on destroy
+  force_destroy = var.force_destroy
 }
 
 # Optional WORM protection against ransomware / malicious deletion. Without

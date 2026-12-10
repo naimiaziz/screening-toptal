@@ -79,7 +79,7 @@ case "$action" in
     for layer in "${layers[@]}"; do
       log "== apply $layer"
       tf_use "$layer" "$env" create
-      tf_in "$layer" apply "${auto[@]}" "${args[@]}" || die "apply of layer '$layer' failed"
+      tf_in "$layer" apply ${auto[@]+"${auto[@]}"} "${args[@]}" || die "apply of layer '$layer' failed"
     done
     # informational only: the site URL, when this run applied the entrypoint layer
     if [ -z "$only" ] || [ "$only" = entrypoint ]; then
@@ -96,7 +96,7 @@ case "$action" in
         log "== destroy service (ECS service, task definitions, schedules)"
         # required inputs are irrelevant for a destroy; placeholders satisfy validation
         dummy="destroy@sha256:$(printf '0%.0s' $(seq 1 64))"
-        tf_in service destroy "${auto[@]}" -input=false -var "region=$AWS_REGION" \
+        tf_in service destroy ${auto[@]+"${auto[@]}"} -input=false -var "region=$AWS_REGION" \
           -var "release_sha=destroy" -var "api_image=$dummy" -var "tools_image=$dummy"
       else
         log "service: nothing deployed"
@@ -118,7 +118,7 @@ case "$action" in
       layer="${layers[$i]}"
       if tf_use "$layer" "$env" && [ -n "$(tf_in "$layer" state list 2>/dev/null | head -1)" ]; then
         log "== destroy $layer"
-        tf_in "$layer" destroy "${auto[@]}" "${args[@]}" || die "destroy of layer '$layer' failed"
+        tf_in "$layer" destroy ${auto[@]+"${auto[@]}"} "${args[@]}" || die "destroy of layer '$layer' failed"
       else
         log "$layer: nothing deployed"
       fi

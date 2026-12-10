@@ -1,0 +1,33 @@
+name: Dependency report
+
+# Weekly, read-only: what is outdated and what is vulnerable (npm, bun, GitHub Actions,
+# Terraform providers, Node base image). The report is on the run's summary page; nothing
+# is changed and no pull request is opened - updates are done by hand.
+# Vulnerabilities are also listed continuously in the Security tab (Dependabot alerts).
+on:
+  schedule:
+    - cron: '0 6 * * 1' # Monday 06:00 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  report:
+    name: Outdated and vulnerable dependencies
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: oven-sh/setup-bun@v2
+      - uses: opentofu/setup-opentofu@v1
+        with:
+          tofu_version: '1.10.6'
+          tofu_wrapper: false
+      - name: Report
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: ops/scripts/ci/dependency-report.sh | tee -a "$GITHUB_STEP_SUMMARY"

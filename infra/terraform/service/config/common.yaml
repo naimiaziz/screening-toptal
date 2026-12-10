@@ -1,4 +1,4 @@
 # Settings of this layer only. The workspace picks the override file (shallow merge, it wins):
 #   staging -> staging.yml, production -> prod.yml
 backup_schedule: cron(30 1 * * ? *)   # daily pg_dump
-verify_schedule: cron(30 5 ? * SUN *) # weekly restore proof
+verify_schedule: cron(30 5 ? * SUN,WED *) # restore proof twice a week (the alarm window is 7 days)
