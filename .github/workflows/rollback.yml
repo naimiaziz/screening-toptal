@@ -43,7 +43,7 @@ jobs:
         with:
           tofu_version: '1.10.6'
           tofu_wrapper: false
-      - uses: aws-actions/configure-aws-credentials@v4
+      - uses: aws-actions/configure-aws-credentials@v6
         with:
           role-to-assume: ${{ inputs.environment == 'production' && vars.AWS_ROLE_PRODUCTION || vars.AWS_ROLE_STAGING }}
           aws-region: ${{ env.AWS_REGION }}
