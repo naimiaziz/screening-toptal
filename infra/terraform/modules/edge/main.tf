@@ -8,10 +8,22 @@ locals {
   has_domain = var.domain_name != ""
   site_url   = local.has_domain ? "https://${var.domain_name}" : "https://${aws_cloudfront_distribution.this.domain_name}"
 
-  # AWS managed CloudFront policies
-  cache_policy_optimized = "658327ea-f89d-4fab-a63d-7e88639e58f6" # CachingOptimized
-  cache_policy_disabled  = "4135ea2d-6df8-44a3-9df3-4b5a3d9ffd8c" # CachingDisabled
-  origin_policy_all_but  = "b689b0a8-53d0-40ab-baf2-68738e2966ac" # AllViewerExceptHostHeader
+  # AWS managed CloudFront policies, looked up by name (no hard-coded ids)
+  cache_policy_optimized = data.aws_cloudfront_cache_policy.optimized.id
+  cache_policy_disabled  = data.aws_cloudfront_cache_policy.disabled.id
+  origin_policy_all_but  = data.aws_cloudfront_origin_request_policy.all_viewer_except_host.id
+}
+
+data "aws_cloudfront_cache_policy" "optimized" {
+  name = "Managed-CachingOptimized" # SPA assets
+}
+
+data "aws_cloudfront_cache_policy" "disabled" {
+  name = "Managed-CachingDisabled" # /api/*
+}
+
+data "aws_cloudfront_origin_request_policy" "all_viewer_except_host" {
+  name = "Managed-AllViewerExceptHostHeader" # /api/*: forward headers, cookies, query; ALB sees its own Host
 }
 
 # ---------------------------------------------------------------------------

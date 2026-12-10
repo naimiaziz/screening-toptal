@@ -3,21 +3,21 @@
 #
 #   ops/scripts/deploy/deploy.sh <staging|production> <git-sha> [options]
 #
-#   --skip-platform      do not apply the platform layers; release only
 #   --skip-snapshot      do not take a pre-deploy RDS snapshot (default: yes for production)
 #   --skip-migrate       do not run database migrations
 #   --no-auto-rollback   leave a failed rollout in place for inspection
-#   --plan-only          show the Terraform plans (platform layers + service) and stop
+#   --plan-only          show the Terraform plan of the service stack and stop
 #
 # Two Terraform stacks, one workspace per environment (<env> = workspace name; values
 # come from infra/terraform/<layer>/config/common.yaml + staging.yml | prod.yml):
 #   platform  infra/terraform/{foundation,network,database,cluster,entrypoint,operations}
-#             six layers, applied in that order by ops/scripts/runtime/infra.sh
+#             six layers - NOT touched here: planned/applied/destroyed separately, per layer,
+#             by the Infrastructure workflow (.github/workflows/infra.yml -> runtime/infra.sh)
 #   service   infra/terraform/service    task definitions, ECS service, schedules (per release)
 #
 # What happens (all steps are idempotent, so a failed run can simply be re-run):
 #   1. resolve the images built for <sha> (conduit/api, conduit/tools) to their digests
-#   2. apply the platform layers (no-ops unless infrastructure code changed)
+#   2. check the six platform layers are applied (fails with a hint otherwise)
 #   3. [production] manual RDS snapshot
 #   4. migrate: apply the service stack with the NEW tools image (API unchanged), then run
 #      the migration as a one-off ECS task and check its exit code. Migrations are
@@ -45,7 +45,6 @@ shift 2
 require_env "$env"
 sha="$(full_sha "$sha")" # a short sha (image tag) is expanded to the full commit sha
 
-platform=1
 snapshot=0
 [ "$env" = production ] && snapshot=1
 migrate=1
@@ -53,7 +52,6 @@ auto_rollback=1
 plan_only=0
 while [ $# -gt 0 ]; do
   case "$1" in
-    --skip-platform) platform=0 ;;
     --skip-snapshot) snapshot=0 ;;
     --skip-migrate) migrate=0 ;;
     --no-auto-rollback) auto_rollback=0 ;;
@@ -98,22 +96,19 @@ service_apply() { # api-image tools-image release-sha api-enabled
     -var "api_image=$1" -var "tools_image=$2" -var "release_sha=$3" -var "api_enabled=$4"
 }
 
-# ------------------------------------------------------------------ 2. platform
-if [ "$plan_only" = 1 ]; then
-  "$HERE/../runtime/infra.sh" "$env" plan
-  if layer_deployed "$env" cluster; then
-    log "service plan (against the layers as currently applied)"
-    tf_use service "$env" create
-    tfs plan "${service_base_args[@]}" -var "api_image=$new_api" -var "tools_image=$new_tools" \
-      -var "release_sha=$sha" -var "api_enabled=true"
-  else
-    log "service: not planned - the cluster layer is not applied yet"
-  fi
-  exit 0
-fi
+# ------------------------------------------------------------------ 2. platform present?
+# The layers are managed separately (Infrastructure workflow); a release only runs on them.
+for layer in "${PLATFORM_LAYERS[@]}"; do
+  layer_deployed "$env" "$layer" ||
+    die "layer '$layer' is not applied in $env - run Actions > Infrastructure (apply, $env, all) first" 3
+done
 
-if [ "$platform" = 1 ]; then
-  "$HERE/../runtime/infra.sh" "$env" apply --yes || die "platform apply failed (no release change was made)"
+if [ "$plan_only" = 1 ]; then
+  log "service plan (against the layers as currently applied)"
+  tf_use service "$env" create
+  tfs plan "${service_base_args[@]}" -var "api_image=$new_api" -var "tools_image=$new_tools" \
+    -var "release_sha=$sha" -var "api_enabled=true"
+  exit 0
 fi
 log "initialising the service stack (workspace $env)"
 tf_use service "$env" create

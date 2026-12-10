@@ -1,0 +1,67 @@
+name: Release artifacts
+
+# Make sure the release of one commit exists: api + tools images in ECR and the frontend
+# bundle + SBOM in s3://conduit-artifacts-<acct>/releases/<sha>/.
+# Reuses the build CI made for the same code (same git tree, promote-release.sh); builds
+# only when there is none (branch was behind main, or a direct push).
+on:
+  workflow_call:
+    inputs:
+      sha: { type: string, required: true }
+
+permissions:
+  contents: read
+
+jobs:
+  artifacts:
+    name: Images + frontend for ${{ inputs.sha }}
+    runs-on: ubuntu-24.04-arm # native Graviton (ARM64) builds when a build is needed
+    timeout-minutes: 45
+    permissions:
+      id-token: write
+      contents: read
+    env:
+      AWS_REGION: ${{ vars.AWS_REGION || 'eu-north-1' }}
+      SHA: ${{ inputs.sha }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.sha }}
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_BUILD }}
+          aws-region: ${{ env.AWS_REGION }}
+      - name: Reuse the release CI built for this code
+        id: reuse
+        run: |
+          rc=0
+          ops/scripts/ci/promote-release.sh "$SHA" || rc=$?
+          case "$rc" in
+            0) echo "reused=true" >> "$GITHUB_OUTPUT" ;;
+            3) echo "reused=false" >> "$GITHUB_OUTPUT"
+               echo "::notice::no CI build of this code (branch was behind main or pushed to main directly): building it now" ;;
+            *) exit "$rc" ;;
+          esac
+
+      # fallback only: same steps as CI's publish job
+      - uses: docker/setup-buildx-action@v3
+        if: steps.reuse.outputs.reused == 'false'
+      - name: Build and push the api and tools images
+        if: steps.reuse.outputs.reused == 'false'
+        env:
+          IMAGE_PLATFORM: ${{ vars.IMAGE_PLATFORM || 'linux/arm64' }}
+        run: ops/scripts/ci/build-images.sh "$SHA" --push
+      - uses: oven-sh/setup-bun@v2
+        if: steps.reuse.outputs.reused == 'false'
+      - uses: actions/setup-node@v4
+        if: steps.reuse.outputs.reused == 'false'
+        with:
+          node-version: '22'
+      - name: Package and publish the frontend, SBOM
+        if: steps.reuse.outputs.reused == 'false'
+        run: |
+          ops/scripts/ci/package-release.sh "$SHA"
+          ops/scripts/ci/upload-release.sh "$SHA"
+          (cd apps/backend && npm sbom --package-lock-only --omit=dev --sbom-format cyclonedx) > dist/sbom.cdx.json
+          aws s3 cp --only-show-errors dist/sbom.cdx.json \
+            "s3://conduit-artifacts-$(aws sts get-caller-identity --query Account --output text)/releases/$SHA/sbom.cdx.json"

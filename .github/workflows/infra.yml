@@ -63,6 +63,9 @@ jobs:
           LAYER: ${{ inputs.layer }}
           RELEASE: ${{ inputs.release }}
         run: |
+          if [ "$GITHUB_REF" != refs/heads/main ]; then
+            echo "::error::infrastructure is applied/destroyed from main only (Use workflow from: main); branches get plans (terraform.yml)"; exit 1
+          fi
           if [ "$ACTION" = destroy ] && [ "$CONFIRM" != "$ENVIRONMENT" ]; then
             echo "::error::destroy needs confirm = '$ENVIRONMENT'"; exit 1
           fi
@@ -147,7 +150,7 @@ jobs:
           ENVIRONMENT: ${{ inputs.environment }}
           SHA: ${{ inputs.release }}
         run: |
-          ops/scripts/deploy/deploy.sh "$ENVIRONMENT" "$SHA" --skip-platform
+          ops/scripts/deploy/deploy.sh "$ENVIRONMENT" "$SHA"
           ops/scripts/deploy/frontend-release.sh "$ENVIRONMENT" "$SHA"
           echo "Site: $(tofu -chdir=infra/terraform/entrypoint output -raw site_url)" >> "$GITHUB_STEP_SUMMARY"
 

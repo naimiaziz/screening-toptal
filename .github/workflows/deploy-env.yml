@@ -1,0 +1,113 @@
+name: Deploy to an environment
+
+# Deploy one release (already in ECR/S3) to one environment: migrate, rolling ECS deployment,
+# frontend, smoke test; on failure the previous release is restored. The six infrastructure
+# layers are NOT touched (Infrastructure workflow); they must already be applied.
+on:
+  workflow_call:
+    inputs:
+      environment: { type: string, required: true }
+      sha: { type: string, required: true }
+      version: { type: string, required: false, default: '' } # vX.Y.Z when deploying a tag
+      require_infra: { type: boolean, required: false, default: true } # false: skip quietly when not applied
+    outputs:
+      url:
+        value: ${{ jobs.deploy.outputs.url }}
+      deployed:
+        value: ${{ jobs.deploy.outputs.deployed }}
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    name: ${{ inputs.version || inputs.sha }} -> ${{ inputs.environment }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    environment: ${{ inputs.environment }} # production: required reviewers = approval gate
+    concurrency:
+      group: deploy-${{ inputs.environment }}
+      cancel-in-progress: false
+    permissions:
+      id-token: write
+      contents: read
+    outputs:
+      url: ${{ steps.deploy.outputs.url }}
+      deployed: ${{ steps.check.outputs.ready }}
+    env:
+      AWS_REGION: ${{ vars.AWS_REGION || 'eu-north-1' }}
+      AWS_DR_REGION: ${{ vars.AWS_DR_REGION }}
+      ENVIRONMENT: ${{ inputs.environment }}
+      SHA: ${{ inputs.sha }}
+      VERSION: ${{ inputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.sha }}
+      - uses: opentofu/setup-opentofu@v1
+        with:
+          tofu_version: '1.10.6'
+          tofu_wrapper: false
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ inputs.environment == 'production' && vars.AWS_ROLE_PRODUCTION || vars.AWS_ROLE_STAGING }}
+          aws-region: ${{ env.AWS_REGION }}
+          role-duration-seconds: 7200
+
+      - name: Infrastructure applied? Release in ECR?
+        id: check
+        env:
+          REQUIRE_INFRA: ${{ inputs.require_infra }}
+        run: |
+          . ops/scripts/common.sh
+          for layer in "${PLATFORM_LAYERS[@]}"; do
+            if ! layer_deployed "$ENVIRONMENT" "$layer"; then
+              msg="layer '$layer' is not applied in $ENVIRONMENT: run Actions > Infrastructure (apply, $ENVIRONMENT, all)"
+              if [ "$REQUIRE_INFRA" = true ]; then echo "::error::$msg"; exit 1; fi
+              echo "::notice title=Not deployed::$msg"
+              echo "ready=false" >> "$GITHUB_OUTPUT"; exit 0
+            fi
+          done
+          if [ -n "$VERSION" ]; then
+            for r in api tools; do
+              want="$(aws ecr describe-images --repository-name "conduit/$r" --image-ids "imageTag=$SHA" --query 'imageDetails[0].imageDigest' --output text)"
+              got="$(aws ecr describe-images --repository-name "conduit/$r" --image-ids "imageTag=$VERSION" --query 'imageDetails[0].imageDigest' --output text)"
+              [ "$want" = "$got" ] || { echo "::error::conduit/$r:$VERSION ($got) is not the image of $SHA ($want)"; exit 1; }
+            done
+          fi
+          echo "ready=true" >> "$GITHUB_OUTPUT"
+
+      - name: Remember what is running now (for the rollback)
+        id: previous
+        if: steps.check.outputs.ready == 'true'
+        run: echo "sha=$(aws ssm get-parameter --name "/conduit/$ENVIRONMENT/release/current" --query Parameter.Value --output text 2>/dev/null || true)" >> "$GITHUB_OUTPUT"
+      - name: Backend (migrate task -> rolling ECS deployment -> smoke; auto-rollback on failure)
+        id: backend
+        if: steps.check.outputs.ready == 'true'
+        run: ops/scripts/deploy/deploy.sh "$ENVIRONMENT" "$SHA"
+      - name: Frontend (S3 + CloudFront invalidation)
+        if: steps.check.outputs.ready == 'true'
+        run: ops/scripts/deploy/frontend-release.sh "$ENVIRONMENT" "$SHA"
+      - name: Smoke test through the public URL
+        id: deploy
+        if: steps.check.outputs.ready == 'true'
+        run: |
+          url="$(tofu -chdir=infra/terraform/entrypoint output -raw site_url)"
+          alb="$(tofu -chdir=infra/terraform/cluster output -raw alb_dns_name)"
+          ops/scripts/ci/smoke-test.sh "$url" --expect-version "$SHA" --alb-host "$alb"
+          echo "url=$url" >> "$GITHUB_OUTPUT"
+      - name: Roll back (backend deployed but frontend or smoke test failed)
+        if: failure() && steps.backend.outcome == 'success' && steps.previous.outputs.sha != '' && steps.previous.outputs.sha != 'None'
+        env:
+          PREVIOUS: ${{ steps.previous.outputs.sha }}
+        run: |
+          ops/scripts/runtime/rollback.sh "$ENVIRONMENT" "$PREVIOUS"
+          ops/scripts/deploy/frontend-release.sh "$ENVIRONMENT" "$PREVIOUS"
+      - name: Summary
+        if: always() && steps.check.outputs.ready == 'true'
+        env:
+          STATUS: ${{ job.status }}
+          URL: ${{ steps.deploy.outputs.url }}
+        run: |
+          echo "### ${VERSION:-${SHA::7}} -> $ENVIRONMENT: **$STATUS**" >> "$GITHUB_STEP_SUMMARY"
+          [ -n "$URL" ] && echo "Site: $URL" >> "$GITHUB_STEP_SUMMARY" || true

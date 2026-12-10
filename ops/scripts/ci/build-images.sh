@@ -7,7 +7,7 @@
 #   tools  conduit/tools:<sha>  migrations, backups, restore verification
 #
 # Built once (CI, on the branch push); the same digests are promoted through staging to
-# production. Tags: <sha>, <short-sha>, tree-<git tree hash>. The tree tag lets the Deploy
+# production. Tags: <sha>, <short-sha>, tree-<git tree hash>, later vX.Y.Z. The tree tag lets main.yml
 # workflow reuse the build for the merge commit on main (promote-release.sh). The ECR
 # repositories have immutable tags, so an image that already exists for <sha> is kept.
 #
