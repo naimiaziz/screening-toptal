@@ -81,11 +81,12 @@ case "$action" in
       tf_use "$layer" "$env" create
       tf_in "$layer" apply "${auto[@]}" "${args[@]}" || die "apply of layer '$layer' failed"
     done
-    if layer_deployed "$env" entrypoint; then
-      tf_use entrypoint "$env"
-      log "site: $(tf_in entrypoint output -raw site_url)"
+    # informational only: the site URL, when this run applied the entrypoint layer
+    if [ -z "$only" ] || [ "$only" = entrypoint ]; then
+      url="$(tf_in entrypoint output -raw site_url 2>/dev/null || true)"
+      [ -n "$url" ] && log "site: $url"
     fi
-    log "next: ops/scripts/deploy/deploy.sh $env <sha> && ops/scripts/deploy/frontend-release.sh $env <sha>"
+    log "done. Deploy the app with Actions > Deploy (a vX.Y.Z tag) or a branch push (staging)"
     ;;
 
   destroy)
