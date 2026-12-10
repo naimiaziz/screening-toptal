@@ -1,17 +1,20 @@
 name: CI
 
 # Every pull request (and every push to a non-default branch) must be green before merge.
-# AWS credentials are used only by `publish` (publishes the tested release of every branch
-# push: images to ECR, frontend + SBOM to S3). Terraform plans run in terraform.yml, only when Terraform code changes.
+# Branch push: tests -> publish the release (images to ECR, frontend + SBOM to S3)
+#   -> deploy it to staging (ECS Fargate) -> API, browser and performance tests on staging.
+# Pull requests run the tests only. Terraform plans: terraform.yml (changed layers only).
+# Versions and production: release.yml (tag vX.Y.Z) and deploy.yml.
 on:
   pull_request:
   push:
-    branches-ignore: [main]
+    branches-ignore: [main, 'dependabot/**'] # Dependabot: checked once, on its pull request
   workflow_dispatch:
 
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  # a new push supersedes the PR checks, but never cancels a staging deployment half-way
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
@@ -141,11 +144,11 @@ jobs:
   # Branch pushes only (never fork PRs): once the code is tested, publish the release of
   # this commit - api + tools images to ECR (tags <sha>, <short>, tree-<tree>), the frontend
   # bundle built above and the SBOM to s3://conduit-artifacts-<acct>/releases/<sha>/.
-  # Deploy (main) reuses it through the tree hash (promote-release.sh) instead of rebuilding.
+  # main.yml reuses it for the merge commit through the tree hash (promote-release.sh).
   publish:
     name: Publish release (images, frontend, SBOM)
     needs: [backend, frontend, api-integration]
-    if: github.event_name == 'push' && vars.AWS_ROLE_BUILD != ''
+    if: github.event_name == 'push' && github.actor != 'dependabot[bot]' && vars.AWS_ROLE_BUILD != ''
     runs-on: ubuntu-24.04-arm # native Graviton (ARM64) builds
     permissions:
       id-token: write
@@ -185,6 +188,28 @@ jobs:
             done
             echo "- frontend + SBOM: releases/$GITHUB_SHA/"
           } >> "$GITHUB_STEP_SUMMARY"
+
+  # ------------------------------------------------------------------ staging
+  # The tested release of the branch goes to staging (skipped with a notice while the staging
+  # infrastructure is not applied). Branches share staging: the last push wins.
+  deploy-staging:
+    needs: publish
+    if: vars.AWS_ROLE_STAGING != ''
+    uses: ./.github/workflows/deploy-env.yml
+    with:
+      environment: staging
+      sha: ${{ github.sha }}
+      require_infra: false
+    permissions: { id-token: write, contents: read }
+
+  staging-tests:
+    needs: deploy-staging
+    if: needs.deploy-staging.outputs.deployed == 'true'
+    uses: ./.github/workflows/staging-tests.yml
+    with:
+      url: ${{ needs.deploy-staging.outputs.url }}
+      sha: ${{ github.sha }}
+    permissions: { id-token: write, contents: read }
 
   migrations:
     name: Migrations are expand-only

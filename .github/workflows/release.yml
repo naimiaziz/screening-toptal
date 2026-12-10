@@ -1,0 +1,81 @@
+name: Release
+
+# Pushing a tag vX.Y.Z on a main commit makes it a version:
+#   - the commit's release artifacts exist (reused from the main build, built if missing)
+#   - its api + tools images get the ECR tag vX.Y.Z (same digest; tags are immutable, so a
+#     version can never be re-pointed to other code)
+#   - a GitHub Release vX.Y.Z is created (release notes from the merged PRs)
+# Deploy it with Actions > Deploy, choosing the tag.
+#
+#   git checkout main && git pull && git tag v1.0.0 && git push origin v1.0.0
+on:
+  push:
+    tags: ['v*.*.*']
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: Tag is a version of a main commit
+    runs-on: ubuntu-latest
+    outputs:
+      sha: ${{ steps.check.outputs.sha }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - id: check
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::'$TAG' is not a version (vX.Y.Z)"; exit 1; }
+          sha="$(git rev-parse "$TAG^{commit}")"
+          git merge-base --is-ancestor "$sha" origin/main || { echo "::error::$TAG points to ${sha::7}, which is not on main"; exit 1; }
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          echo "$TAG = ${sha::7}"
+
+  artifacts:
+    needs: check
+    uses: ./.github/workflows/release-artifacts.yml
+    with:
+      sha: ${{ needs.check.outputs.sha }}
+    permissions: { id-token: write, contents: read }
+
+  version:
+    name: Tag the images ${{ github.ref_name }}, GitHub Release
+    needs: [check, artifacts]
+    runs-on: ubuntu-latest
+    permissions:
+      id-token: write
+      contents: write # create the GitHub Release
+    env:
+      AWS_REGION: ${{ vars.AWS_REGION || 'eu-north-1' }}
+      SHA: ${{ needs.check.outputs.sha }}
+      TAG: ${{ github.ref_name }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_BUILD }}
+          aws-region: ${{ env.AWS_REGION }}
+      - name: Tag the images
+        run: |
+          . ops/scripts/common.sh
+          for r in api tools; do
+            ecr_add_tag "conduit/$r" "$SHA" "$TAG"
+            echo "conduit/$r:$TAG -> $(image_for_release "$r" "$SHA")"
+          done
+      - name: GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "release $TAG already exists"
+          else
+            gh release create "$TAG" --verify-tag --generate-notes --title "$TAG"
+          fi
+          {
+            echo "### $TAG = \`${SHA::7}\`"
+            echo "Deploy: Actions > Deploy > Run workflow > Use workflow from: Tags > $TAG"
+          } >> "$GITHUB_STEP_SUMMARY"

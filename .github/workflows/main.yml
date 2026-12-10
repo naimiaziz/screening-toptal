@@ -1,0 +1,19 @@
+name: Main
+
+# Every merge to main: give the main commit its release artifacts (images + frontend), so it
+# can be tagged vX.Y.Z (release.yml) and deployed (deploy.yml). The branch build is reused
+# (same code = same git tree); nothing is deployed and no Terraform is applied here.
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  artifacts:
+    if: vars.AWS_ROLE_BUILD != ''
+    uses: ./.github/workflows/release-artifacts.yml
+    with:
+      sha: ${{ github.sha }}
+    permissions: { id-token: write, contents: read }

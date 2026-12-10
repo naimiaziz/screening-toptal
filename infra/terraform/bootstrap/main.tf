@@ -247,9 +247,10 @@ data "aws_iam_policy_document" "trust" {
   for_each = {
     # read-only plans: pull requests and pushes to any branch of THIS repo
     plan = flatten([for r in local.repo_subjects : ["${r}:pull_request", "${r}:ref:refs/heads/*"]])
-    # any branch of THIS repo may publish images (CI pushes them after the tests pass);
-    # fork pull requests never match (their token subject is ":pull_request")
-    build      = [for r in local.repo_subjects : "${r}:ref:refs/heads/*"]
+    # any branch of THIS repo may publish images (CI pushes them after the tests pass), and
+    # version tags (release.yml adds the vX.Y.Z image tag); fork pull requests never match
+    # (their token subject is ":pull_request")
+    build      = flatten([for r in local.repo_subjects : ["${r}:ref:refs/heads/*", "${r}:ref:refs/tags/v*"]])
     staging    = [for r in local.repo_subjects : "${r}:environment:staging"]
     production = [for r in local.repo_subjects : "${r}:environment:production"]
   }
@@ -421,6 +422,19 @@ data "aws_iam_policy_document" "deploy" {
     sid       = "ManageEnvironmentSecrets"
     actions   = ["secretsmanager:*"]
     resources = ["arn:${local.partition}:secretsmanager:*:${local.account_id}:secret:conduit/${each.key}/*"]
+  }
+
+  # RDS-managed master password (manage_master_user_password): RDS creates, rotates and
+  # deletes the secret "rds!db-<id>" with the caller's permissions, so the deploy role
+  # needs them on that name pattern (the name is chosen by AWS, not by us).
+  statement {
+    sid = "RdsManagedMasterSecret"
+    actions = [
+      "secretsmanager:CreateSecret", "secretsmanager:DeleteSecret", "secretsmanager:DescribeSecret",
+      "secretsmanager:PutSecretValue", "secretsmanager:UpdateSecret", "secretsmanager:RotateSecret",
+      "secretsmanager:TagResource", "secretsmanager:UntagResource",
+    ]
+    resources = ["arn:${local.partition}:secretsmanager:*:${local.account_id}:secret:rds!*"]
   }
 
   # SSM: this environment's parameters (release bookkeeping, saved capacity, task network).

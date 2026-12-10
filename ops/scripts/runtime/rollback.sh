@@ -24,4 +24,4 @@ current="$(ssm_value "/conduit/$env/release/current")"
 [ "$target" != "$current" ] || die "$target is already the current release" 2
 
 log "rolling $env back: $current -> $target"
-exec "$HERE/../deploy/deploy.sh" "$env" "$target" --skip-platform --skip-snapshot --skip-migrate --no-auto-rollback
+exec "$HERE/../deploy/deploy.sh" "$env" "$target" --skip-snapshot --skip-migrate --no-auto-rollback

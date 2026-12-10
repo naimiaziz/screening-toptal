@@ -1,0 +1,102 @@
+name: Staging tests
+
+# Tests against a release running on staging: API contract (Hurl), browser (Playwright),
+# then load test + performance-regression gate (k6).
+on:
+  workflow_call:
+    inputs:
+      url: { type: string, required: true }
+      sha: { type: string, required: true }
+
+permissions:
+  contents: read
+
+jobs:
+  api:
+    name: API contract tests (Hurl)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.sha }}
+      - name: Install Hurl (container wrapper on PATH)
+        run: ops/scripts/ci/install-hurl.sh
+      - name: Core API flow (blocking)
+        env:
+          URL: ${{ inputs.url }}
+        run: ops/scripts/ci/api-flow.sh "$URL"
+      - name: Full RealWorld spec suite (report-only)
+        continue-on-error: true
+        env:
+          URL: ${{ inputs.url }}
+        run: HOST="$URL" specs/api/run-api-tests-hurl.sh
+
+  e2e:
+    name: Browser tests (Playwright)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: apps/frontend
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.sha }}
+      - uses: oven-sh/setup-bun@v2
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: bun install --frozen-lockfile
+      - run: npx playwright install --with-deps chromium
+      - name: RealWorld e2e suite
+        env:
+          CI: 'true'
+          E2E_BASE_URL: ${{ inputs.url }}
+        run: npx playwright test --grep-invert @security
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: playwright-report
+          path: |
+            apps/frontend/playwright-report
+            apps/frontend/e2e-results.xml
+          retention-days: 14
+
+  perf:
+    name: Load test + performance-regression gate (k6)
+    needs: [api, e2e]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: staging # role that reads/writes the perf baseline
+    concurrency:
+      group: perf-staging
+      cancel-in-progress: false
+    permissions:
+      id-token: write
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.sha }}
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_STAGING }}
+          aws-region: ${{ vars.AWS_REGION || 'eu-north-1' }}
+      - uses: grafana/setup-k6-action@v1
+      - name: Load test, compare with the rolling baseline, record this run on success
+        env:
+          SHA: ${{ inputs.sha }}
+          URL: ${{ inputs.url }}
+          DURATION: ${{ vars.PERF_DURATION || '3m' }}
+          BROWSE_RPS: ${{ vars.PERF_BROWSE_RPS || '20' }}
+          WRITE_RPS: ${{ vars.PERF_WRITE_RPS || '2' }}
+          SLO_SCALE: ${{ vars.PERF_SLO_SCALE || '1' }}
+          PERF_OUT_DIR: ${{ runner.temp }}/perf
+        run: ops/tests/perf/run-perf.sh "$URL" staging "$SHA" --update-baseline
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: k6-summary
+          path: ${{ runner.temp }}/perf/k6-summary.json
+          retention-days: 30
