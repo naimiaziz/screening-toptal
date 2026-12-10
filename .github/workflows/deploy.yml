@@ -82,7 +82,7 @@ jobs:
           esac
 
       # Fallback only: same steps as CI's publish job
-      - uses: docker/setup-buildx-action@v3
+      - uses: docker/setup-buildx-action@v4
         if: steps.reuse.outputs.reused == 'false'
       - name: Build and push the api and tools images
         if: steps.reuse.outputs.reused == 'false'
