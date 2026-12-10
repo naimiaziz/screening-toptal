@@ -1,12 +1,19 @@
 name: Infrastructure
 
-# Manual control of an environment's infrastructure, without a code change:
-#   plan     preview the six platform layers (foundation ... operations)
-#   apply    create/update the platform; with `release` set, also deploy that commit
-#            (backend + frontend), i.e. bring a destroyed environment fully back
-#   destroy  remove service, then the layers in reverse order (bootstrap, ECR images and state kept)
+# Manual control of an environment's infrastructure, one job per layer:
 #
-# Shares the deploy-<env> concurrency group with deploy.yml, so it never overlaps a deployment.
+#   foundation -> network -> database -> cluster -> entrypoint -> operations [-> release]
+#
+#   plan     preview the selected layer(s); a layer whose lower layers are not applied yet
+#            reports "not planned" (its inputs do not exist yet)
+#   apply    create/update the selected layer(s) in order; a failed layer stops the ones above
+#            it ("Re-run failed jobs" resumes from there). With `release` set (layer: all),
+#            also deploy that commit (backend + frontend): brings a destroyed environment back.
+#   destroy  one job: service, then the layers in reverse order (or only the selected layer).
+#            Bootstrap, ECR images and state bucket are kept.
+#
+# Holds the deploy-<env> concurrency group for the whole run, so a deployment never runs
+# between two layers.
 on:
   workflow_dispatch:
     inputs:
@@ -22,8 +29,14 @@ on:
         type: choice
         options: [plan, apply, destroy]
         default: plan
+      layer:
+        description: 'Layer (all = every layer in order)'
+        required: true
+        type: choice
+        options: [all, foundation, network, database, cluster, entrypoint, operations]
+        default: all
       release:
-        description: 'apply only: commit sha (short or full) to deploy afterwards; images must already be in ECR. Empty = infrastructure only'
+        description: 'apply + all only: commit sha (short or full) to deploy afterwards; its images must be in ECR. Empty = infrastructure only'
         required: false
         type: string
       confirm:
@@ -31,32 +44,24 @@ on:
         required: false
         type: string
 
+concurrency:
+  group: deploy-${{ inputs.environment }}
+  cancel-in-progress: false
+
 permissions:
   contents: read
 
-env:
-  TOFU_VERSION: '1.10.6'
-  AWS_REGION: ${{ vars.AWS_REGION || 'eu-north-1' }}
-  AWS_DR_REGION: ${{ vars.AWS_DR_REGION }}
-
 jobs:
-  infra:
-    name: ${{ inputs.action }} ${{ inputs.environment }}
+  guard:
+    name: Check the request
     runs-on: ubuntu-latest
-    timeout-minutes: 90
-    environment: ${{ inputs.environment }}
-    concurrency:
-      group: deploy-${{ inputs.environment }}
-      cancel-in-progress: false
-    permissions:
-      id-token: write
-      contents: read
     steps:
-      - name: Guard
-        env:
+      - env:
           ACTION: ${{ inputs.action }}
           ENVIRONMENT: ${{ inputs.environment }}
           CONFIRM: ${{ inputs.confirm }}
+          LAYER: ${{ inputs.layer }}
+          RELEASE: ${{ inputs.release }}
         run: |
           if [ "$ACTION" = destroy ] && [ "$CONFIRM" != "$ENVIRONMENT" ]; then
             echo "::error::destroy needs confirm = '$ENVIRONMENT'"; exit 1
@@ -64,35 +69,120 @@ jobs:
           if [ "$ACTION" = destroy ] && [ "$ENVIRONMENT" = production ]; then
             echo "::error::production is never destroyed from the pipeline"; exit 1
           fi
+          if [ -n "$RELEASE" ] && { [ "$ACTION" != apply ] || [ "$LAYER" != all ]; }; then
+            echo "::error::release is only used with action=apply and layer=all"; exit 1
+          fi
+          echo "$ACTION $ENVIRONMENT, layer: $LAYER${RELEASE:+, then deploy $RELEASE}"
+
+  # ---------------------------------------------------------------- plan / apply, one job per layer
+  # A layer runs when selected and nothing below it failed (a skipped lower layer is fine).
+  foundation:
+    needs: guard
+    if: inputs.action != 'destroy' && (inputs.layer == 'all' || inputs.layer == 'foundation')
+    uses: ./.github/workflows/infra-layer.yml
+    with: { environment: '${{ inputs.environment }}', action: '${{ inputs.action }}', layer: foundation }
+    permissions: { id-token: write, contents: read }
+
+  network:
+    needs: [guard, foundation]
+    if: ${{ !failure() && !cancelled() && inputs.action != 'destroy' && (inputs.layer == 'all' || inputs.layer == 'network') }}
+    uses: ./.github/workflows/infra-layer.yml
+    with: { environment: '${{ inputs.environment }}', action: '${{ inputs.action }}', layer: network }
+    permissions: { id-token: write, contents: read }
+
+  database:
+    needs: [guard, network]
+    if: ${{ !failure() && !cancelled() && inputs.action != 'destroy' && (inputs.layer == 'all' || inputs.layer == 'database') }}
+    uses: ./.github/workflows/infra-layer.yml
+    with: { environment: '${{ inputs.environment }}', action: '${{ inputs.action }}', layer: database }
+    permissions: { id-token: write, contents: read }
+
+  cluster:
+    needs: [guard, database]
+    if: ${{ !failure() && !cancelled() && inputs.action != 'destroy' && (inputs.layer == 'all' || inputs.layer == 'cluster') }}
+    uses: ./.github/workflows/infra-layer.yml
+    with: { environment: '${{ inputs.environment }}', action: '${{ inputs.action }}', layer: cluster }
+    permissions: { id-token: write, contents: read }
+
+  entrypoint:
+    needs: [guard, cluster]
+    if: ${{ !failure() && !cancelled() && inputs.action != 'destroy' && (inputs.layer == 'all' || inputs.layer == 'entrypoint') }}
+    uses: ./.github/workflows/infra-layer.yml
+    with: { environment: '${{ inputs.environment }}', action: '${{ inputs.action }}', layer: entrypoint }
+    permissions: { id-token: write, contents: read }
+
+  operations:
+    needs: [guard, entrypoint]
+    if: ${{ !failure() && !cancelled() && inputs.action != 'destroy' && (inputs.layer == 'all' || inputs.layer == 'operations') }}
+    uses: ./.github/workflows/infra-layer.yml
+    with: { environment: '${{ inputs.environment }}', action: '${{ inputs.action }}', layer: operations }
+    permissions: { id-token: write, contents: read }
+
+  # ---------------------------------------------------------------- optional release on top
+  release:
+    name: Deploy release ${{ inputs.release }}
+    needs: [guard, operations]
+    if: ${{ !failure() && !cancelled() && inputs.action == 'apply' && inputs.layer == 'all' && inputs.release != '' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    environment: ${{ inputs.environment }}
+    permissions:
+      id-token: write
+      contents: read
+    env:
+      AWS_REGION: ${{ vars.AWS_REGION || 'eu-north-1' }}
+      AWS_DR_REGION: ${{ vars.AWS_DR_REGION }}
+    steps:
       - uses: actions/checkout@v7
       - uses: opentofu/setup-opentofu@v1
         with:
-          tofu_version: ${{ env.TOFU_VERSION }}
+          tofu_version: '1.10.6'
           tofu_wrapper: false
       - uses: aws-actions/configure-aws-credentials@v4
         with:
           role-to-assume: ${{ inputs.environment == 'production' && vars.AWS_ROLE_PRODUCTION || vars.AWS_ROLE_STAGING }}
           aws-region: ${{ env.AWS_REGION }}
-          role-duration-seconds: 7200
-
-      - name: Plan / apply / destroy the infrastructure
-        if: inputs.action != 'apply' || inputs.release == ''
-        env:
-          ENVIRONMENT: ${{ inputs.environment }}
-          ACTION: ${{ inputs.action }}
-        run: ops/scripts/runtime/infra.sh "$ENVIRONMENT" "$ACTION" --yes
-
-      - name: Apply and deploy the release (platform -> migrate -> ECS -> smoke)
-        if: inputs.action == 'apply' && inputs.release != ''
+      - name: Migrate, deploy the API, publish the frontend (layers already applied above)
         env:
           ENVIRONMENT: ${{ inputs.environment }}
           SHA: ${{ inputs.release }}
         run: |
-          ops/scripts/deploy/deploy.sh "$ENVIRONMENT" "$SHA"
+          ops/scripts/deploy/deploy.sh "$ENVIRONMENT" "$SHA" --skip-platform
           ops/scripts/deploy/frontend-release.sh "$ENVIRONMENT" "$SHA"
+          echo "Site: $(tofu -chdir=infra/terraform/entrypoint output -raw site_url)" >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Summary
-        if: success() && inputs.action == 'apply'
+  # ---------------------------------------------------------------- destroy (reverse order, one job)
+  destroy:
+    name: Destroy ${{ inputs.layer == 'all' && 'service + every layer' || inputs.layer }}
+    needs: guard
+    if: inputs.action == 'destroy'
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    environment: ${{ inputs.environment }}
+    permissions:
+      id-token: write
+      contents: read
+    env:
+      AWS_REGION: ${{ vars.AWS_REGION || 'eu-north-1' }}
+      AWS_DR_REGION: ${{ vars.AWS_DR_REGION }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: opentofu/setup-opentofu@v1
+        with:
+          tofu_version: '1.10.6'
+          tofu_wrapper: false
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_STAGING }}
+          aws-region: ${{ env.AWS_REGION }}
+          role-duration-seconds: 7200
+      - name: Destroy
+        env:
+          ENVIRONMENT: ${{ inputs.environment }}
+          LAYER: ${{ inputs.layer }}
         run: |
-          url="$(tofu -chdir=infra/terraform/entrypoint output -raw site_url 2>/dev/null || true)"
-          echo "Site: $url" >> "$GITHUB_STEP_SUMMARY"
+          if [ "$LAYER" = all ]; then
+            ops/scripts/runtime/infra.sh "$ENVIRONMENT" destroy --yes
+          else
+            ops/scripts/runtime/infra.sh "$ENVIRONMENT" destroy --yes --layer "$LAYER"
+          fi
