@@ -158,7 +158,7 @@ jobs:
           [ "$rc" -ne 1 ] # 2 = changes present is a successful plan
       - name: Comment on the pull request
         if: always() && github.event_name == 'pull_request' && steps.plan.outcome != 'skipped'
-        uses: actions/github-script@v7
+        uses: actions/github-script@v9
         env:
           STACK: ${{ matrix.stack }}
           ENVIRONMENT: ${{ matrix.environment }}
