@@ -35,7 +35,7 @@ jobs:
         working-directory: apps/backend
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: ${{ env.NODE_VERSION }}
           cache: npm
@@ -61,7 +61,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: oven-sh/setup-bun@v2
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: ${{ env.NODE_VERSION }}
       - run: bun install --frozen-lockfile
@@ -75,7 +75,7 @@ jobs:
         run: |
           mkdir -p "$GITHUB_WORKSPACE/dist"
           tar -czf "$GITHUB_WORKSPACE/dist/frontend-$GITHUB_SHA.tar.gz" -C dist/angular-conduit/browser .
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: github.event_name == 'push'
         with:
           name: frontend-release
@@ -101,7 +101,7 @@ jobs:
           --health-timeout 5s --health-retries 12
     steps:
       - uses: actions/checkout@v7
-      - uses: docker/setup-buildx-action@v3
+      - uses: docker/setup-buildx-action@v4
         with:
           driver: docker # images stay in the local daemon for docker run
       - name: Build the api and tools images (same script the deploy pipeline uses)
@@ -157,20 +157,20 @@ jobs:
       AWS_REGION: ${{ vars.AWS_REGION || 'eu-north-1' }}
     steps:
       - uses: actions/checkout@v7
-      - uses: aws-actions/configure-aws-credentials@v4
+      - uses: aws-actions/configure-aws-credentials@v6
         with:
           role-to-assume: ${{ vars.AWS_ROLE_BUILD }}
           aws-region: ${{ env.AWS_REGION }}
-      - uses: docker/setup-buildx-action@v3
+      - uses: docker/setup-buildx-action@v4
       - name: Build and push api + tools (skipped if this sha is already in ECR)
         run: ops/scripts/ci/build-images.sh "$GITHUB_SHA" --push
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: frontend-release
           path: dist
       - name: Publish the frontend bundle
         run: ops/scripts/ci/upload-release.sh "$GITHUB_SHA"
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: ${{ env.NODE_VERSION }}
       - name: Software bill of materials (API production dependencies)
@@ -227,10 +227,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - uses: opentofu/setup-opentofu@v1
+      - uses: opentofu/setup-opentofu@v2
         with:
           tofu_version: ${{ env.TOFU_VERSION }}
-      - uses: terraform-linters/setup-tflint@v4
+      - uses: terraform-linters/setup-tflint@v6
       - name: Terraform / OpenTofu - format
         run: tofu fmt -check -recursive infra/terraform
       - name: Terraform / OpenTofu - validate every root module
@@ -268,7 +268,7 @@ jobs:
     if: github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch'
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: ${{ env.NODE_VERSION }}
       - uses: grafana/setup-k6-action@v1

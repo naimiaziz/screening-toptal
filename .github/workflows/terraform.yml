@@ -130,11 +130,11 @@ jobs:
       pull-requests: write
     steps:
       - uses: actions/checkout@v7
-      - uses: opentofu/setup-opentofu@v1
+      - uses: opentofu/setup-opentofu@v2
         with:
           tofu_version: ${{ env.TOFU_VERSION }}
           tofu_wrapper: false
-      - uses: aws-actions/configure-aws-credentials@v4
+      - uses: aws-actions/configure-aws-credentials@v6
         with:
           role-to-assume: ${{ vars.AWS_ROLE_PLAN }}
           aws-region: ${{ env.AWS_REGION }}
@@ -158,7 +158,7 @@ jobs:
           [ "$rc" -ne 1 ] # 2 = changes present is a successful plan
       - name: Comment on the pull request
         if: always() && github.event_name == 'pull_request' && steps.plan.outcome != 'skipped'
-        uses: actions/github-script@v7
+        uses: actions/github-script@v9
         env:
           STACK: ${{ matrix.stack }}
           ENVIRONMENT: ${{ matrix.environment }}
