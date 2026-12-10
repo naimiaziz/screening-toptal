@@ -21,7 +21,7 @@ name: Terraform plan
 # A layer whose lower layers are not applied yet reports "not plannable yet".
 on:
   push:
-    branches-ignore: [main]
+    branches-ignore: [main, 'dependabot/**'] # Dependabot: checked once, on its pull request
     paths: ['infra/terraform/**', '.github/workflows/terraform.yml', 'ops/scripts/ci/tf-plan.sh', 'ops/scripts/common.sh']
   pull_request:
     paths: ['infra/terraform/**', '.github/workflows/terraform.yml', 'ops/scripts/ci/tf-plan.sh', 'ops/scripts/common.sh']

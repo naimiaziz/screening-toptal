@@ -1,24 +1,43 @@
 # Keeps the pipeline itself current: actions, npm, container base images, Terraform providers.
+# One grouped PR per ecosystem per week (Monday 06:00 UTC). The vendored app (apps/*) only
+# gets minor/patch updates: its major upgrades (Prisma, Nx, ESLint...) are app work, not
+# platform work, and are done deliberately rather than by a bot.
 version: 2
 updates:
   - package-ecosystem: github-actions
     directory: '/'
-    schedule: { interval: weekly }
-    open-pull-requests-limit: 10
+    schedule: { interval: weekly, day: monday, time: '06:00' }
+    open-pull-requests-limit: 2
+    groups:
+      actions:
+        patterns: ['*']
 
   - package-ecosystem: npm
     directory: '/apps/backend'
-    schedule: { interval: weekly }
-    open-pull-requests-limit: 10
+    schedule: { interval: weekly, day: monday, time: '06:00' }
+    open-pull-requests-limit: 2
+    ignore:
+      - dependency-name: '*'
+        update-types: ['version-update:semver-major']
+    groups:
+      backend:
+        patterns: ['*']
 
   - package-ecosystem: npm
     directory: '/apps/frontend'
-    schedule: { interval: weekly }
-    open-pull-requests-limit: 10
+    schedule: { interval: weekly, day: monday, time: '06:00' }
+    open-pull-requests-limit: 2
+    ignore:
+      - dependency-name: '*'
+        update-types: ['version-update:semver-major']
+    groups:
+      frontend:
+        patterns: ['*']
 
   - package-ecosystem: docker
     directory: '/ops/docker'
-    schedule: { interval: weekly }
+    schedule: { interval: weekly, day: monday, time: '06:00' }
+    open-pull-requests-limit: 1
 
   - package-ecosystem: terraform
     directories:
@@ -30,4 +49,8 @@ updates:
       - '/infra/terraform/entrypoint'
       - '/infra/terraform/operations'
       - '/infra/terraform/service'
-    schedule: { interval: weekly }
+    schedule: { interval: weekly, day: monday, time: '06:00' }
+    open-pull-requests-limit: 1
+    groups:
+      providers:
+        patterns: ['*']
