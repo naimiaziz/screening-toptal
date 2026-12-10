@@ -9,7 +9,7 @@
 # ops/scripts/backup/rds-pitr-restore.sh or conduit-db-restore instead (see RUNBOOK.md).
 #
 # The static frontend is rolled back by re-running the deploy-frontend step for that sha
-# (the Actions "rollback" workflow does both).
+# (Actions > Deploy with "rollback" ticked does both).
 set -Eeuo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 # shellcheck source=ops/scripts/common.sh

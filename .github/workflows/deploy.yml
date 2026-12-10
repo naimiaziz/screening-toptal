@@ -3,23 +3,33 @@ name: Deploy
 # Deploy a VERSION (tag vX.Y.Z made by release.yml) to staging or production:
 #   Actions > Deploy > Run workflow > "Use workflow from" > Tags > vX.Y.Z > environment
 # The tag list of that selector is the list of deployable versions. Branches are refused.
-# Infrastructure is not touched (Infrastructure workflow); rollback: deploy an older version.
+#
+# Rollback: tick "rollback" (any "Use workflow from", main is fine): the release that ran
+# before the current one is put back - API and frontend, no migration (expand-only schema),
+# no snapshot. Ticking it again flips back. To go to a specific older version instead,
+# deploy that tag.
+# Infrastructure is never touched here (Infrastructure workflow).
 on:
   workflow_dispatch:
     inputs:
       environment:
-        description: 'Where to deploy the selected version'
+        description: 'Where to deploy'
         required: true
         type: choice
         options: [staging, production]
         default: staging
+      rollback:
+        description: 'Roll back to the previous release instead (the selected tag is ignored)'
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
 jobs:
   version:
-    name: Resolve the version
+    name: ${{ inputs.rollback && 'Rollback' || 'Resolve the version' }}
     runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.v.outputs.version }}
@@ -30,14 +40,19 @@ jobs:
           REF_TYPE: ${{ github.ref_type }}
           REF: ${{ github.ref_name }}
           ENVIRONMENT: ${{ inputs.environment }}
+          ROLLBACK: ${{ inputs.rollback }}
           PRODUCTION_ENABLED: ${{ vars.ENABLE_PRODUCTION }}
         run: |
-          if [ "$REF_TYPE" != tag ] || ! [[ "$REF" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-            echo "::error::choose a version in 'Use workflow from' > Tags (vX.Y.Z); '$REF' is a $REF_TYPE"
-            exit 1
-          fi
           if [ "$ENVIRONMENT" = production ] && [ "$PRODUCTION_ENABLED" != true ]; then
             echo "::error::production is not enabled (repository variable ENABLE_PRODUCTION=true)"
+            exit 1
+          fi
+          if [ "$ROLLBACK" = true ]; then
+            echo "### rolling $ENVIRONMENT back to the previous release" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          if [ "$REF_TYPE" != tag ] || ! [[ "$REF" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::choose a version in 'Use workflow from' > Tags (vX.Y.Z); '$REF' is a $REF_TYPE"
             exit 1
           fi
           echo "version=$REF" >> "$GITHUB_OUTPUT"
@@ -51,13 +66,15 @@ jobs:
       environment: ${{ inputs.environment }}
       sha: ${{ needs.version.outputs.sha }}
       version: ${{ needs.version.outputs.version }}
+      rollback: ${{ inputs.rollback }}
     permissions: { id-token: write, contents: read }
 
+  # the full suite after a new version on staging; a rollback only needs the smoke test above
   staging-tests:
-    needs: [version, deploy]
-    if: inputs.environment == 'staging'
+    needs: deploy
+    if: inputs.environment == 'staging' && !inputs.rollback
     uses: ./.github/workflows/staging-tests.yml
     with:
       url: ${{ needs.deploy.outputs.url }}
-      sha: ${{ needs.version.outputs.sha }}
+      sha: ${{ needs.deploy.outputs.sha }}
     permissions: { id-token: write, contents: read }
