@@ -1,0 +1,12 @@
+# Settings of this layer only. The workspace picks the override file (shallow merge, it wins):
+#   staging -> staging.yml, production -> prod.yml
+api_cpu: 512              # 0.5 vCPU
+api_memory: 1024          # MiB
+api_min_tasks: 2
+api_max_tasks: 3
+use_fargate_spot: false
+cpu_architecture: ARM64   # must match IMAGE_PLATFORM of build-images.sh
+enable_exec: false
+container_insights: false
+log_retention_days: 30
+ephemeral: false          # true: no ALB deletion protection, secrets deleted at once

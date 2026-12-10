@@ -1,0 +1,194 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1700 1010" width="1700" height="1010" role="img" aria-label="Conduit on AWS - runtime architecture">
+<defs>
+  <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+    <path d="M0,0 L10,5 L0,10 z" fill="#52606D"/></marker>
+  <marker id="arrB" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+    <path d="M0,0 L10,5 L0,10 z" fill="#1565C0"/></marker>
+  <marker id="arrG" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+    <path d="M0,0 L10,5 L0,10 z" fill="#2E7D32"/></marker>
+  <marker id="arrP" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+    <path d="M0,0 L10,5 L0,10 z" fill="#5E35B1"/></marker>
+  <marker id="arrO" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+    <path d="M0,0 L10,5 L0,10 z" fill="#E65100"/></marker>
+</defs><rect width="1700" height="1010" fill="#FFFFFF"/><text x="40" y="44" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="26" font-weight="800" fill="#1F2933" text-anchor="start">Conduit on AWS: scalable, secure, continuously delivered</text>
+<text x="40" y="68" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="13.5" font-weight="400" fill="#52606D" text-anchor="start">Three tiers (edge / application / data) in one VPC across 3 Availability Zones. Everything is code: Terraform + one Dockerfile.</text>
+<rect x="40" y="170" width="150" height="64" rx="10" fill="#FAFAFA" stroke="#90A4AE" stroke-width="1.6"/>
+<text x="115.0" y="192" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="14" font-weight="700" fill="#1F2933" text-anchor="middle">Browser</text>
+<text x="115.0" y="211.0" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="11.5" font-weight="400" fill="#52606D" text-anchor="middle">HTTPS only</text>
+<rect x="40" y="290" width="150" height="64" rx="10" fill="#EDE7F6" stroke="#5E35B1" stroke-width="1.6"/>
+<text x="115.0" y="312" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="14" font-weight="700" fill="#1F2933" text-anchor="middle">Route 53</text>
+<text x="115.0" y="331.0" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="11.5" font-weight="400" fill="#52606D" text-anchor="middle">alias -&gt; CloudFront</text>
+<path d="M115,234 L115,290" fill="none" stroke="#52606D" stroke-width="1.8" marker-end="url(#arr)"/>
+<text x="135" y="266" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="11" fill="#52606D" text-anchor="middle" paint-order="stroke" stroke="#ffffff" stroke-width="4" stroke-linejoin="round">DNS</text>
+<rect x="240" y="120" width="300" height="440" rx="14" fill="#EDE7F6" fill-opacity="0.55" stroke="#5E35B1" stroke-width="1.5" stroke-dasharray="7 5"/>
+<text x="254" y="140" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="13" font-weight="700" fill="#5E35B1" text-anchor="start">TIER 1 - EDGE (global)</text>
+<rect x="262" y="150" width="256" height="158" rx="10" fill="#EDE7F6" stroke="#5E35B1" stroke-width="1.6"/>
+<text x="390.0" y="172" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="14" font-weight="700" fill="#1F2933" text-anchor="middle">CloudFront + AWS WAF</text>
+<text x="390.0" y="191.0" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="11.5" font-weight="400" fill="#52606D" text-anchor="middle">TLS 1.2+, HTTP/3, ACM certificate</text>
+<text x="390.0" y="206.0" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="11.5" font-weight="400" fill="#52606D" text-anchor="middle">security headers (HSTS, CSP)</text>
+<text x="390.0" y="221.0" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="11.5" font-weight="400" fill="#52606D" text-anchor="middle">WAF: AWS managed rule groups</text>
+<text x="390.0" y="236.0" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="11.5" font-weight="400" fill="#52606D" text-anchor="middle">rate limit 6000 req / 5 min / IP</text>
+<text x="390.0" y="251.0" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="11.5" font-weight="400" fill="#52606D" text-anchor="middle">login + register: 100 / 5 min / IP</text>
+<text x="390.0" y="266.0" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="11.5" font-weight="400" fill="#52606D" text-anchor="middle">WAF + CDN logs -&gt; CloudWatch</text>
+<rect x="262" y="328" width="256" height="96" rx="10" fill="#E3F2FD" stroke="#1565C0" stroke-width="1.6"/>
+<text x="390.0" y="350" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="14" font-weight="700" fill="#1F2933" text-anchor="middle">S3: SPA bucket</text>
+<text x="390.0" y="369.0" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="11.5" font-weight="400" fill="#52606D" text-anchor="middle">private, Origin Access Control</text>
+<text x="390.0" y="384.0" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="11.5" font-weight="400" fill="#52606D" text-anchor="middle">fingerprinted assets (immutable)</text>
+<text x="390.0" y="399.0" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="11.5" font-weight="400" fill="#52606D" text-anchor="middle">index.html: no-cache, deployed last</text>
+<rect x="262" y="444" width="256" height="96" rx="10" fill="#FFEBEE" stroke="#C62828" stroke-width="1.6"/>
+<text x="390.0" y="466" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="14" font-weight="700" fill="#1F2933" text-anchor="middle">Origin lock-down</text>
+<text x="390.0" y="485.0" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="11.5" font-weight="400" fill="#52606D" text-anchor="middle">ALB SG = CloudFront prefix list only</text>
+<text x="390.0" y="500.0" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="11.5" font-weight="400" fill="#52606D" text-anchor="middle">secret X-Origin-Verify header</text>
+<text x="390.0" y="515.0" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="11.5" font-weight="400" fill="#52606D" text-anchor="middle">anything else gets 403</text>
+<path d="M190,202 L262,202" fill="none" stroke="#52606D" stroke-width="1.8" marker-end="url(#arr)"/>
+<text x="226" y="192" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="11" fill="#52606D" text-anchor="middle" paint-order="stroke" stroke="#ffffff" stroke-width="4" stroke-linejoin="round">HTTPS</text>
+<path d="M390,308 L390,328" fill="none" stroke="#52606D" stroke-width="1.8" marker-end="url(#arr)"/>
+<text x="410" y="322" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="11" fill="#52606D" text-anchor="middle" paint-order="stroke" stroke="#ffffff" stroke-width="4" stroke-linejoin="round">/*</text>
+<rect x="590" y="110" width="700" height="840" rx="14" fill="#FAFAFA" fill-opacity="0.55" stroke="#90A4AE" stroke-width="1.5"/>
+<text x="604" y="130" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="13" font-weight="700" fill="#90A4AE" text-anchor="start">VPC 10.10.0.0/16  -  3 Availability Zones (a / b / c)</text>
+<rect x="610" y="140" width="660" height="150" rx="14" fill="#EDE7F6" fill-opacity="0.55" stroke="#5E35B1" stroke-width="1.5" stroke-dasharray="7 5"/>
+<text x="624" y="160" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="13" font-weight="700" fill="#5E35B1" text-anchor="start">Public subnets</text>
+<rect x="632" y="176" width="250" height="96" rx="10" fill="#EDE7F6" stroke="#5E35B1" stroke-width="1.6"/>
+<text x="757.0" y="198" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="14" font-weight="700" fill="#1F2933" text-anchor="middle">Application Load Balancer</text>
+<text x="757.0" y="217.0" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="11.5" font-weight="400" fill="#52606D" text-anchor="middle">HTTPS (ACM) + HTTP-&gt;HTTPS</text>
+<text x="757.0" y="232.0" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="11.5" font-weight="400" fill="#52606D" text-anchor="middle">health: /health (DB-independent)</text>
+<text x="757.0" y="247.0" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="11.5" font-weight="400" fill="#52606D" text-anchor="middle">access logs -&gt; S3</text>
+<text x="757.0" y="262.0" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="11.5" font-weight="400" fill="#52606D" text-anchor="middle">drop invalid headers</text>
+<rect x="906" y="176" width="168" height="96" rx="10" fill="#FAFAFA" stroke="#90A4AE" stroke-width="1.6"/>
+<text x="990.0" y="198" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="14" font-weight="700" fill="#1F2933" text-anchor="middle">NAT gateway x3</text>
+<text x="990.0" y="217.0" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="11.5" font-weight="400" fill="#52606D" text-anchor="middle">one per AZ (prod)</text>
+<text x="990.0" y="232.0" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="11.5" font-weight="400" fill="#52606D" text-anchor="middle">outbound only:</text>
+<text x="990.0" y="247.0" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="11.5" font-weight="400" fill="#52606D" text-anchor="middle">AWS APIs, Docker Hub</text>
+<rect x="1094" y="176" width="158" height="96" rx="10" fill="#FAFAFA" stroke="#90A4AE" stroke-width="1.6"/>
+<text x="1173.0" y="198" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="14" font-weight="700" fill="#1F2933" text-anchor="middle">VPC endpoints</text>
+<text x="1173.0" y="217.0" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="11.5" font-weight="400" fill="#52606D" text-anchor="middle">S3 gateway + ECR,</text>
+<text x="1173.0" y="232.0" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="11.5" font-weight="400" fill="#52606D" text-anchor="middle">ECS, Logs, Secrets,</text>
+<text x="1173.0" y="247.0" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="11.5" font-weight="400" fill="#52606D" text-anchor="middle">Monitoring (interface)</text>
+<path d="M518,230 L632,230" fill="none" stroke="#5E35B1" stroke-width="1.8" marker-end="url(#arrP)"/>
+<text x="575" y="220" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="11" fill="#5E35B1" text-anchor="middle" paint-order="stroke" stroke="#ffffff" stroke-width="4" stroke-linejoin="round">/api/*</text>
+<rect x="610" y="310" width="660" height="330" rx="14" fill="#FFF3E0" fill-opacity="0.55" stroke="#E65100" stroke-width="1.5" stroke-dasharray="7 5"/>
+<text x="1256" y="330" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="13" font-weight="700" fill="#E65100" text-anchor="end">TIER 2 - APPLICATION  (private subnets, no public IPs, no SSH)</text>
+<rect x="630" y="340" width="620" height="160" rx="12" fill="#FFF3E0" stroke="#E65100" stroke-width="1.6"/>
+<text x="940.0" y="362" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="14" font-weight="700" fill="#1F2933" text-anchor="middle"></text>
+<text x="645" y="362" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="12" font-weight="700" fill="#E65100" text-anchor="start">ECS Fargate service: image by digest, 2 to 12 tasks, scales on CPU + requests/target</text>
+<rect x="648" y="378" width="182" height="112" rx="10" fill="#FFF3E0" stroke="#E65100" stroke-width="1.6"/>
+<text x="739.0" y="399" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="13" font-weight="700" fill="#1F2933" text-anchor="middle">API task - AZ a</text>
+<text x="739.0" y="417.5" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="11" font-weight="400" fill="#52606D" text-anchor="middle">Node 22 + Express API</text>
+<text x="739.0" y="432.0" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="11" font-weight="400" fill="#52606D" text-anchor="middle">non-root, read-only rootfs</text>
+<text x="739.0" y="446.5" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="11" font-weight="400" fill="#52606D" text-anchor="middle">JSON logs -&gt; CloudWatch</text>
+<text x="739.0" y="461.0" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="11" font-weight="400" fill="#52606D" text-anchor="middle">secrets injected by ECS</text>
+<rect x="846" y="378" width="182" height="112" rx="10" fill="#FFF3E0" stroke="#E65100" stroke-width="1.6"/>
+<text x="937.0" y="399" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="13" font-weight="700" fill="#1F2933" text-anchor="middle">API task - AZ b</text>
+<text x="937.0" y="417.5" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="11" font-weight="400" fill="#52606D" text-anchor="middle">Node 22 + Express API</text>
+<text x="937.0" y="432.0" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="11" font-weight="400" fill="#52606D" text-anchor="middle">non-root, read-only rootfs</text>
+<text x="937.0" y="446.5" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="11" font-weight="400" fill="#52606D" text-anchor="middle">JSON logs -&gt; CloudWatch</text>
+<text x="937.0" y="461.0" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="11" font-weight="400" fill="#52606D" text-anchor="middle">secrets injected by ECS</text>
+<rect x="1044" y="378" width="182" height="112" rx="10" fill="#FFF3E0" stroke="#E65100" stroke-width="1.6"/>
+<text x="1135.0" y="399" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="13" font-weight="700" fill="#1F2933" text-anchor="middle">API task - AZ c</text>
+<text x="1135.0" y="417.5" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="11" font-weight="400" fill="#52606D" text-anchor="middle">Node 22 + Express API</text>
+<text x="1135.0" y="432.0" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="11" font-weight="400" fill="#52606D" text-anchor="middle">non-root, read-only rootfs</text>
+<text x="1135.0" y="446.5" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="11" font-weight="400" fill="#52606D" text-anchor="middle">JSON logs -&gt; CloudWatch</text>
+<text x="1135.0" y="461.0" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="11" font-weight="400" fill="#52606D" text-anchor="middle">secrets injected by ECS</text>
+<rect x="630" y="520" width="250" height="100" rx="10" fill="#FFF3E0" stroke="#E65100" stroke-width="1.6"/>
+<text x="755.0" y="541" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="13" font-weight="700" fill="#1F2933" text-anchor="middle">tools tasks (Fargate)</text>
+<text x="755.0" y="559.5" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="11" font-weight="400" fill="#52606D" text-anchor="middle">one-off migrate; daily pg_dump</text>
+<text x="755.0" y="574.0" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="11" font-weight="400" fill="#52606D" text-anchor="middle">+ weekly restore test via</text>
+<text x="755.0" y="588.5" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="11" font-weight="400" fill="#52606D" text-anchor="middle">EventBridge Scheduler</text>
+<rect x="1000" y="520" width="250" height="100" rx="10" fill="#E8F5E9" stroke="#2E7D32" stroke-width="1.6"/>
+<text x="1125.0" y="541" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="13" font-weight="700" fill="#1F2933" text-anchor="middle">Rolling deployment</text>
+<text x="1125.0" y="559.5" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="11" font-weight="400" fill="#52606D" text-anchor="middle">ECS rolling, 100% healthy floor,</text>
+<text x="1125.0" y="574.0" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="11" font-weight="400" fill="#52606D" text-anchor="middle">circuit breaker + auto-rollback</text>
+<text x="1125.0" y="588.5" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="11" font-weight="400" fill="#52606D" text-anchor="middle">on 5xx / p99 alarms</text>
+<path d="M757,272 L757,340" fill="none" stroke="#E65100" stroke-width="1.8" marker-end="url(#arrO)"/>
+<text x="805" y="304" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="11" fill="#E65100" text-anchor="middle" paint-order="stroke" stroke="#ffffff" stroke-width="4" stroke-linejoin="round">HTTP :3000</text>
+<rect x="610" y="660" width="660" height="270" rx="14" fill="#E3F2FD" fill-opacity="0.55" stroke="#1565C0" stroke-width="1.5" stroke-dasharray="7 5"/>
+<text x="1256" y="680" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="13" font-weight="700" fill="#1565C0" text-anchor="end">TIER 3 - DATA  (isolated subnets: no internet route at all)</text>
+<rect x="640" y="700" width="250" height="112" rx="10" fill="#E3F2FD" stroke="#1565C0" stroke-width="1.6"/>
+<text x="765.0" y="721" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="13" font-weight="700" fill="#1F2933" text-anchor="middle">RDS PostgreSQL 16 - primary</text>
+<text x="765.0" y="739.5" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="11" font-weight="400" fill="#52606D" text-anchor="middle">AZ a, gp3 100 GB (autoscale to 1 TB)</text>
+<text x="765.0" y="754.0" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="11" font-weight="400" fill="#52606D" text-anchor="middle">KMS encrypted, TLS enforced</text>
+<text x="765.0" y="768.5" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="11" font-weight="400" fill="#52606D" text-anchor="middle">least-privilege role conduit_app</text>
+<text x="765.0" y="783.0" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="11" font-weight="400" fill="#52606D" text-anchor="middle">Performance Insights, slow-query log</text>
+<rect x="990" y="700" width="250" height="112" rx="10" fill="#E3F2FD" stroke="#1565C0" stroke-width="1.6"/>
+<text x="1115.0" y="721" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="13" font-weight="700" fill="#1F2933" text-anchor="middle">RDS standby (Multi-AZ)</text>
+<text x="1115.0" y="739.5" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="11" font-weight="400" fill="#52606D" text-anchor="middle">AZ b, synchronous replication</text>
+<text x="1115.0" y="754.0" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="11" font-weight="400" fill="#52606D" text-anchor="middle">automatic failover ~60-120 s</text>
+<text x="1115.0" y="768.5" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="11" font-weight="400" fill="#52606D" text-anchor="middle">35-day point-in-time recovery</text>
+<text x="1115.0" y="783.0" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="11" font-weight="400" fill="#52606D" text-anchor="middle">daily snapshots, deletion protection</text>
+<path d="M890,756 L990,756" fill="none" stroke="#1565C0" stroke-width="1.8" marker-end="url(#arrB)" marker-start="url(#arrB)"/>
+<text x="940" y="746" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="11" fill="#1565C0" text-anchor="middle" paint-order="stroke" stroke="#ffffff" stroke-width="4" stroke-linejoin="round">sync</text>
+<path d="M940,500 L940,650 L765,650 L765,700" fill="none" stroke="#1565C0" stroke-width="1.8" marker-end="url(#arrB)"/>
+<text x="850" y="646" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="11" fill="#1565C0" text-anchor="middle" paint-order="stroke" stroke="#ffffff" stroke-width="4" stroke-linejoin="round">SQL over TLS :5432</text>
+<rect x="640" y="836" width="600" height="70" rx="10" fill="#FFEBEE" stroke="#C62828" stroke-width="1.6"/>
+<text x="940.0" y="856.5" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="12.5" font-weight="700" fill="#1F2933" text-anchor="middle">Security-group chain: CloudFront prefix list -&gt; ALB -&gt; app -&gt; RDS</text>
+<text x="940.0" y="875.0" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="11" font-weight="400" fill="#52606D" text-anchor="middle">each rule references the previous tier&#x27;s security group, never a CIDR range</text>
+<rect x="1330" y="110" width="340" height="450" rx="14" fill="#FAFAFA" fill-opacity="0.55" stroke="#90A4AE" stroke-width="1.5" stroke-dasharray="7 5"/>
+<text x="1344" y="130" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="13" font-weight="700" fill="#90A4AE" text-anchor="start">Regional services</text>
+<rect x="1350" y="144" width="300" height="86" rx="10" fill="#E8F5E9" stroke="#2E7D32" stroke-width="1.6"/>
+<text x="1500.0" y="165" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="13" font-weight="700" fill="#1F2933" text-anchor="middle">CloudWatch</text>
+<text x="1500.0" y="183.5" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="11" font-weight="400" fill="#52606D" text-anchor="middle">logs for every tier, metrics, dashboard,</text>
+<text x="1500.0" y="198.0" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="11" font-weight="400" fill="#52606D" text-anchor="middle">Logs Insights queries, alarms,</text>
+<text x="1500.0" y="212.5" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="11" font-weight="400" fill="#52606D" text-anchor="middle">anomaly detection on p95 latency</text>
+<rect x="1350" y="244" width="300" height="70" rx="10" fill="#E8F5E9" stroke="#2E7D32" stroke-width="1.6"/>
+<text x="1500.0" y="265" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="13" font-weight="700" fill="#1F2933" text-anchor="middle">SNS -&gt; email / pager</text>
+<text x="1500.0" y="283.5" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="11" font-weight="400" fill="#52606D" text-anchor="middle">deploy guard + SLO + backup alarms</text>
+<rect x="1350" y="328" width="300" height="70" rx="10" fill="#FFEBEE" stroke="#C62828" stroke-width="1.6"/>
+<text x="1500.0" y="349" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="13" font-weight="700" fill="#1F2933" text-anchor="middle">Secrets Manager + KMS</text>
+<text x="1500.0" y="367.5" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="11" font-weight="400" fill="#52606D" text-anchor="middle">RDS master (managed), app DB, JWT</text>
+<text x="1500.0" y="382.0" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="11" font-weight="400" fill="#52606D" text-anchor="middle">one CMK per environment</text>
+<rect x="1350" y="412" width="300" height="64" rx="10" fill="#FFEBEE" stroke="#C62828" stroke-width="1.6"/>
+<text x="1500.0" y="433" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="13" font-weight="700" fill="#1F2933" text-anchor="middle">ECR + SSM</text>
+<text x="1500.0" y="451.5" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="11" font-weight="400" fill="#52606D" text-anchor="middle">immutable images, scan on push;</text>
+<text x="1500.0" y="466.0" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="11" font-weight="400" fill="#52606D" text-anchor="middle">ECS Exec, release parameters</text>
+<rect x="1350" y="488" width="300" height="56" rx="10" fill="#E3F2FD" stroke="#1565C0" stroke-width="1.6"/>
+<text x="1500.0" y="508.5" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="12.5" font-weight="700" fill="#1F2933" text-anchor="middle">S3: artifacts (versioned)</text>
+<text x="1500.0" y="527.0" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="11" font-weight="400" fill="#52606D" text-anchor="middle">frontend builds, SBOMs, perf baselines</text>
+<path d="M1250,440 L1310,440 L1310,186 L1350,186" fill="none" stroke="#2E7D32" stroke-width="1.8" stroke-dasharray="5 4" marker-end="url(#arrG)"/>
+<text x="1302" y="330" transform="rotate(-90 1302 330)" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="11" fill="#2E7D32" text-anchor="middle" paint-order="stroke" stroke="#ffffff" stroke-width="4" stroke-linejoin="round">logs + metrics</text>
+<path d="M1500,230 L1500,244" fill="none" stroke="#2E7D32" stroke-width="1.8" marker-end="url(#arrG)"/>
+<rect x="1330" y="590" width="340" height="360" rx="14" fill="#FFFDE7" fill-opacity="0.55" stroke="#F9A825" stroke-width="1.5"/>
+<text x="1344" y="610" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="13" font-weight="700" fill="#F9A825" text-anchor="start">Backups and disaster recovery</text>
+<rect x="1350" y="626" width="300" height="72" rx="10" fill="#E3F2FD" stroke="#1565C0" stroke-width="1.6"/>
+<text x="1500.0" y="647" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="13" font-weight="700" fill="#1F2933" text-anchor="middle">RDS automated backups + PITR</text>
+<text x="1500.0" y="665.5" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="11" font-weight="400" fill="#52606D" text-anchor="middle">35 days, restore to any second</text>
+<rect x="1350" y="710" width="300" height="72" rx="10" fill="#E3F2FD" stroke="#1565C0" stroke-width="1.6"/>
+<text x="1500.0" y="731" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="13" font-weight="700" fill="#1F2933" text-anchor="middle">AWS Backup vault</text>
+<text x="1500.0" y="749.5" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="11" font-weight="400" fill="#52606D" text-anchor="middle">daily 35 d + monthly 365 d, vault lock</text>
+<rect x="1350" y="794" width="300" height="72" rx="10" fill="#E3F2FD" stroke="#1565C0" stroke-width="1.6"/>
+<text x="1500.0" y="815" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="13" font-weight="700" fill="#1F2933" text-anchor="middle">S3 logical dumps (pg_dump)</text>
+<text x="1500.0" y="833.5" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="11" font-weight="400" fill="#52606D" text-anchor="middle">daily Fargate task, SSE-KMS,</text>
+<text x="1500.0" y="848.0" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="11" font-weight="400" fill="#52606D" text-anchor="middle">versioned; weekly restore test</text>
+<rect x="1350" y="878" width="300" height="56" rx="10" fill="#FFFDE7" stroke="#F9A825" stroke-width="1.6"/>
+<text x="1500.0" y="898.5" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="12.5" font-weight="700" fill="#1F2933" text-anchor="middle">DR region (optional): vault copy + S3 replica</text>
+<path d="M1240,742 L1350,662" fill="none" stroke="#1565C0" stroke-width="1.8" marker-end="url(#arrB)"/>
+<path d="M1240,770 L1350,746" fill="none" stroke="#1565C0" stroke-width="1.8" marker-end="url(#arrB)"/>
+<rect x="40" y="575" width="500" height="390" rx="14" fill="#F3F4F6" fill-opacity="0.55" stroke="#37474F" stroke-width="1.5"/>
+<text x="54" y="595" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="13" font-weight="700" fill="#37474F" text-anchor="start">DELIVERY PLANE  (see pipeline diagram)</text>
+<rect x="60" y="611" width="220" height="72" rx="10" fill="#F3F4F6" stroke="#37474F" stroke-width="1.6"/>
+<text x="170.0" y="632" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="13" font-weight="700" fill="#1F2933" text-anchor="middle">GitHub + Toptal git</text>
+<text x="170.0" y="650.5" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="11" font-weight="400" fill="#52606D" text-anchor="middle">PRs, reviews, branch protection</text>
+<rect x="300" y="611" width="220" height="72" rx="10" fill="#F3F4F6" stroke="#37474F" stroke-width="1.6"/>
+<text x="410.0" y="632" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="13" font-weight="700" fill="#1F2933" text-anchor="middle">GitHub Actions</text>
+<text x="410.0" y="650.5" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="11" font-weight="400" fill="#52606D" text-anchor="middle">OIDC -&gt; short-lived AWS roles</text>
+<text x="410.0" y="665.0" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="11" font-weight="400" fill="#52606D" text-anchor="middle">no stored credentials</text>
+<rect x="60" y="707" width="220" height="96" rx="10" fill="#F3F4F6" stroke="#37474F" stroke-width="1.6"/>
+<text x="170.0" y="728" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="13" font-weight="700" fill="#1F2933" text-anchor="middle">Docker -&gt; ECR</text>
+<text x="170.0" y="746.5" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="11" font-weight="400" fill="#52606D" text-anchor="middle">build api + tools images</text>
+<text x="170.0" y="761.0" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="11" font-weight="400" fill="#52606D" text-anchor="middle">ONCE per commit, deploy</text>
+<text x="170.0" y="775.5" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="11" font-weight="400" fill="#52606D" text-anchor="middle">by immutable digest</text>
+<rect x="300" y="707" width="220" height="96" rx="10" fill="#F3F4F6" stroke="#37474F" stroke-width="1.6"/>
+<text x="410.0" y="728" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="13" font-weight="700" fill="#1F2933" text-anchor="middle">Terraform / OpenTofu</text>
+<text x="410.0" y="746.5" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="11" font-weight="400" fill="#52606D" text-anchor="middle">all infrastructure as code</text>
+<text x="410.0" y="761.0" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="11" font-weight="400" fill="#52606D" text-anchor="middle">S3 state, native locking</text>
+<text x="410.0" y="775.5" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="11" font-weight="400" fill="#52606D" text-anchor="middle">plan on every PR</text>
+<rect x="60" y="827" width="460" height="120" rx="10" fill="#E8F5E9" stroke="#2E7D32" stroke-width="1.6"/>
+<text x="290.0" y="848" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="13" font-weight="700" fill="#1F2933" text-anchor="middle">Quality gates before production</text>
+<text x="290.0" y="866.5" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="11" font-weight="400" fill="#52606D" text-anchor="middle">lint + unit tests + bundle budget</text>
+<text x="290.0" y="881.0" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="11" font-weight="400" fill="#52606D" text-anchor="middle">API contract tests (Hurl), Playwright e2e on staging</text>
+<text x="290.0" y="895.5" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="11" font-weight="400" fill="#52606D" text-anchor="middle">k6 load test vs rolling baseline, expand-only migrations</text>
+<text x="290.0" y="910.0" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="11" font-weight="400" fill="#52606D" text-anchor="middle">IaC / shell / workflow linters, SBOM</text>
+<path d="M280,647 L300,647" fill="none" stroke="#52606D" stroke-width="1.8" marker-end="url(#arr)"/>
+<path d="M410,683 L410,707" fill="none" stroke="#52606D" stroke-width="1.8" marker-end="url(#arr)"/>
+<path d="M170,683 L170,707" fill="none" stroke="#52606D" stroke-width="1.8" marker-end="url(#arr)"/>
+<path d="M520,755 L570,755 L570,420 L630,420" fill="none" stroke="#E65100" stroke-width="1.8" marker-end="url(#arrO)"/>
+<text x="562" y="600" transform="rotate(-90 562 600)" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="11" fill="#E65100" text-anchor="middle" paint-order="stroke" stroke="#ffffff" stroke-width="4" stroke-linejoin="round">image + apply</text></svg>

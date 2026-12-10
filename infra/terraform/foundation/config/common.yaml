@@ -1,0 +1,9 @@
+# Settings of this layer only. The workspace picks the override file (shallow merge, it wins):
+#   staging -> staging.yml, production -> prod.yml
+# The domain lives here and is exported (output "domain") to network, cluster and entrypoint.
+domain_name: ""           # empty = CloudFront default domain, HTTP origin
+route53_zone_id: ""
+alert_email: "naimi.medazize@gmail.com"
+log_retention_days: 30
+access_log_retention_days: 60
+ephemeral: false          # true: logs bucket is force-destroyed

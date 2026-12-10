@@ -1,0 +1,33 @@
+# Keeps the pipeline itself current: actions, npm, container base images, Terraform providers.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: '/'
+    schedule: { interval: weekly }
+    open-pull-requests-limit: 10
+
+  - package-ecosystem: npm
+    directory: '/apps/backend'
+    schedule: { interval: weekly }
+    open-pull-requests-limit: 10
+
+  - package-ecosystem: npm
+    directory: '/apps/frontend'
+    schedule: { interval: weekly }
+    open-pull-requests-limit: 10
+
+  - package-ecosystem: docker
+    directory: '/ops/docker'
+    schedule: { interval: weekly }
+
+  - package-ecosystem: terraform
+    directories:
+      - '/infra/terraform/bootstrap'
+      - '/infra/terraform/foundation'
+      - '/infra/terraform/network'
+      - '/infra/terraform/database'
+      - '/infra/terraform/cluster'
+      - '/infra/terraform/entrypoint'
+      - '/infra/terraform/operations'
+      - '/infra/terraform/service'
+    schedule: { interval: weekly }

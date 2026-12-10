@@ -1,0 +1,95 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1700 700" width="1700" height="700" role="img" aria-label="Conduit delivery pipeline">
+<defs>
+  <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+    <path d="M0,0 L10,5 L0,10 z" fill="#52606D"/></marker>
+  <marker id="arrB" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+    <path d="M0,0 L10,5 L0,10 z" fill="#1565C0"/></marker>
+  <marker id="arrG" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+    <path d="M0,0 L10,5 L0,10 z" fill="#2E7D32"/></marker>
+  <marker id="arrP" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+    <path d="M0,0 L10,5 L0,10 z" fill="#5E35B1"/></marker>
+  <marker id="arrO" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+    <path d="M0,0 L10,5 L0,10 z" fill="#E65100"/></marker>
+</defs><rect width="1700" height="700" fill="#FFFFFF"/><text x="40" y="44" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="26" font-weight="800" fill="#1F2933" text-anchor="start">Delivery pipeline: build once, promote the same artifact</text>
+<text x="40" y="68" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="13.5" font-weight="400" fill="#52606D" text-anchor="start">A merge to main is the only trigger for production. Every stage assumes its own narrowly scoped AWS role through GitHub OIDC.</text>
+<rect x="40" y="100" width="260" height="470" rx="12" fill="#F3F4F6" fill-opacity="0.6" stroke="#37474F" stroke-width="1.6"/>
+<text x="170.0" y="128" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="14" font-weight="800" fill="#37474F" text-anchor="middle">PULL REQUEST</text>
+<text x="56" y="164" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="13" font-weight="700" fill="#1F2933" text-anchor="start">Lint, unit tests</text>
+<text x="56" y="180" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="11.5" font-weight="400" fill="#52606D" text-anchor="start">Jest (API), Vitest (SPA)</text>
+<text x="56" y="214" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="13" font-weight="700" fill="#1F2933" text-anchor="start">Build + bundle budget</text>
+<text x="56" y="230" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="11.5" font-weight="400" fill="#52606D" text-anchor="start">nx build, ng build prod</text>
+<text x="56" y="264" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="13" font-weight="700" fill="#1F2933" text-anchor="start">API contract tests</text>
+<text x="56" y="280" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="11.5" font-weight="400" fill="#52606D" text-anchor="start">API image + Postgres + Hurl</text>
+<text x="56" y="314" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="13" font-weight="700" fill="#1F2933" text-anchor="start">Migration guard</text>
+<text x="56" y="330" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="11.5" font-weight="400" fill="#52606D" text-anchor="start">expand-only SQL check</text>
+<text x="56" y="364" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="13" font-weight="700" fill="#1F2933" text-anchor="start">IaC checks</text>
+<text x="56" y="380" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="11.5" font-weight="400" fill="#52606D" text-anchor="start">tofu fmt/validate, tflint,</text>
+<text x="56" y="395" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="11.5" font-weight="400" fill="#52606D" text-anchor="start">hadolint, shellcheck, actionlint</text>
+<text x="56" y="429" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="13" font-weight="700" fill="#1F2933" text-anchor="start">Terraform plan</text>
+<text x="56" y="445" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="11.5" font-weight="400" fill="#52606D" text-anchor="start">read-only role, posted as PR comment</text>
+<text x="56" y="479" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="13" font-weight="700" fill="#1F2933" text-anchor="start">Gate self-test</text>
+<text x="56" y="495" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="11.5" font-weight="400" fill="#52606D" text-anchor="start">k6 must detect an injected slowdown</text>
+<rect x="330" y="100" width="260" height="470" rx="12" fill="#FFF3E0" fill-opacity="0.6" stroke="#E65100" stroke-width="1.6"/>
+<text x="460.0" y="128" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="14" font-weight="800" fill="#E65100" text-anchor="middle">BUILD  (main)</text>
+<text x="346" y="164" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="13" font-weight="700" fill="#1F2933" text-anchor="start">Build images</text>
+<text x="346" y="180" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="11.5" font-weight="400" fill="#52606D" text-anchor="start">api + tools (Dockerfile targets),</text>
+<text x="346" y="195" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="11.5" font-weight="400" fill="#52606D" text-anchor="start">push to ECR, immutable tags</text>
+<text x="346" y="229" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="13" font-weight="700" fill="#1F2933" text-anchor="start">Package SPA</text>
+<text x="346" y="245" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="11.5" font-weight="400" fill="#52606D" text-anchor="start">frontend to S3 releases/&lt;sha&gt;/</text>
+<text x="346" y="279" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="13" font-weight="700" fill="#1F2933" text-anchor="start">SBOM</text>
+<text x="346" y="295" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="11.5" font-weight="400" fill="#52606D" text-anchor="start">CycloneDX, kept 90 days</text>
+<text x="346" y="329" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="13" font-weight="700" fill="#1F2933" text-anchor="start">Skip if built</text>
+<text x="346" y="345" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="11.5" font-weight="400" fill="#52606D" text-anchor="start">existing tags are reused;</text>
+<text x="346" y="360" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="11.5" font-weight="400" fill="#52606D" text-anchor="start">deploys reference the digest</text>
+<rect x="620" y="100" width="260" height="470" rx="12" fill="#E3F2FD" fill-opacity="0.6" stroke="#1565C0" stroke-width="1.6"/>
+<text x="750.0" y="128" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="14" font-weight="800" fill="#1565C0" text-anchor="middle">STAGING</text>
+<text x="636" y="164" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="13" font-weight="700" fill="#1F2933" text-anchor="start">Migrate DB</text>
+<text x="636" y="180" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="11.5" font-weight="400" fill="#52606D" text-anchor="start">one-off Fargate task (tools image)</text>
+<text x="636" y="214" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="13" font-weight="700" fill="#1F2933" text-anchor="start">Rolling deploy</text>
+<text x="636" y="230" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="11.5" font-weight="400" fill="#52606D" text-anchor="start">service stack apply -&gt; ECS rolling</text>
+<text x="636" y="264" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="13" font-weight="700" fill="#1F2933" text-anchor="start">Smoke test</text>
+<text x="636" y="280" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="11.5" font-weight="400" fill="#52606D" text-anchor="start">every sampled response is the new sha</text>
+<text x="636" y="314" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="13" font-weight="700" fill="#1F2933" text-anchor="start">Hurl API suite</text>
+<text x="636" y="330" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="11.5" font-weight="400" fill="#52606D" text-anchor="start">RealWorld contract</text>
+<text x="636" y="364" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="13" font-weight="700" fill="#1F2933" text-anchor="start">Playwright e2e</text>
+<text x="636" y="380" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="11.5" font-weight="400" fill="#52606D" text-anchor="start">real browser against the real URL</text>
+<text x="636" y="414" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="13" font-weight="700" fill="#1F2933" text-anchor="start">k6 + regression gate</text>
+<text x="636" y="430" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="11.5" font-weight="400" fill="#52606D" text-anchor="start">p95 vs rolling median of past runs</text>
+<rect x="910" y="100" width="260" height="470" rx="12" fill="#FFEBEE" fill-opacity="0.6" stroke="#C62828" stroke-width="1.6"/>
+<text x="1040.0" y="128" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="14" font-weight="800" fill="#C62828" text-anchor="middle">PRODUCTION</text>
+<text x="926" y="164" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="13" font-weight="700" fill="#1F2933" text-anchor="start">Manual approval</text>
+<text x="926" y="180" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="11.5" font-weight="400" fill="#52606D" text-anchor="start">GitHub environment reviewers</text>
+<text x="926" y="214" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="13" font-weight="700" fill="#1F2933" text-anchor="start">RDS snapshot</text>
+<text x="926" y="230" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="11.5" font-weight="400" fill="#52606D" text-anchor="start">restore point before any change</text>
+<text x="926" y="264" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="13" font-weight="700" fill="#1F2933" text-anchor="start">Migrate DB</text>
+<text x="926" y="280" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="11.5" font-weight="400" fill="#52606D" text-anchor="start">backward compatible changes only</text>
+<text x="926" y="314" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="13" font-weight="700" fill="#1F2933" text-anchor="start">Rolling deploy</text>
+<text x="926" y="330" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="11.5" font-weight="400" fill="#52606D" text-anchor="start">ECS 100% min / 200% max healthy</text>
+<text x="926" y="364" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="13" font-weight="700" fill="#1F2933" text-anchor="start">Guard alarms</text>
+<text x="926" y="380" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="11.5" font-weight="400" fill="#52606D" text-anchor="start">5xx or p99 spike -&gt; automatic rollback</text>
+<text x="926" y="414" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="13" font-weight="700" fill="#1F2933" text-anchor="start">Smoke + frontend</text>
+<text x="926" y="430" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="11.5" font-weight="400" fill="#52606D" text-anchor="start">S3 sync, CloudFront invalidation</text>
+<path d="M300,335 L330,335" fill="none" stroke="#52606D" stroke-width="2.6" marker-end="url(#arr)"/>
+<path d="M590,335 L620,335" fill="none" stroke="#52606D" stroke-width="2.6" marker-end="url(#arr)"/>
+<path d="M880,335 L910,335" fill="none" stroke="#52606D" stroke-width="2.6" marker-end="url(#arr)"/>
+<rect x="1200" y="100" width="460" height="470" rx="14" fill="#E8F5E9" fill-opacity="0.55" stroke="#2E7D32" stroke-width="1.5"/>
+<text x="1214" y="120" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="13" font-weight="700" fill="#2E7D32" text-anchor="start">AFTER THE DEPLOY</text>
+<text x="1220" y="154" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="13" font-weight="700" fill="#1F2933" text-anchor="start">Auto-rollback</text>
+<text x="1220" y="172" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="11.5" font-weight="400" fill="#52606D" text-anchor="start">re-apply the previous image digests (SSM),</text>
+<text x="1220" y="187" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="11.5" font-weight="400" fill="#52606D" text-anchor="start">smoke test it, publish a Rollbacks metric</text>
+<text x="1220" y="238" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="13" font-weight="700" fill="#1F2933" text-anchor="start">Observability</text>
+<text x="1220" y="256" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="11.5" font-weight="400" fill="#52606D" text-anchor="start">deploy and rollback counts on the dashboard</text>
+<text x="1220" y="271" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="11.5" font-weight="400" fill="#52606D" text-anchor="start">next to latency and error graphs</text>
+<text x="1220" y="322" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="13" font-weight="700" fill="#1F2933" text-anchor="start">Synthetic probe</text>
+<text x="1220" y="340" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="11.5" font-weight="400" fill="#52606D" text-anchor="start">GitHub cron hits the public URL every 15 min,</text>
+<text x="1220" y="355" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="11.5" font-weight="400" fill="#52606D" text-anchor="start">independent of AWS and CloudWatch</text>
+<text x="1220" y="406" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="13" font-weight="700" fill="#1F2933" text-anchor="start">One-click rollback</text>
+<text x="1220" y="424" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="11.5" font-weight="400" fill="#52606D" text-anchor="start">workflow_dispatch: backend + frontend</text>
+<text x="1220" y="439" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="11.5" font-weight="400" fill="#52606D" text-anchor="start">to the previous (or any) release</text>
+<text x="1220" y="490" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="13" font-weight="700" fill="#1F2933" text-anchor="start">Backups proven</text>
+<text x="1220" y="508" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="11.5" font-weight="400" fill="#52606D" text-anchor="start">weekly automated restore into a scratch DB;</text>
+<text x="1220" y="523" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="11.5" font-weight="400" fill="#52606D" text-anchor="start">alarm if the proof ever stops</text>
+<path d="M1170,335 L1200,335" fill="none" stroke="#52606D" stroke-width="2.6" marker-end="url(#arr)"/>
+<rect x="40" y="600" width="1620" height="70" rx="10" fill="#FAFAFA" stroke="#90A4AE" stroke-width="1.6"/>
+<text x="850.0" y="622" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="14" font-weight="700" fill="#1F2933" text-anchor="middle">If anything fails the pipeline stops, production keeps serving the previous release.</text>
+<text x="850.0" y="642.0" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="12.5" font-weight="400" fill="#52606D" text-anchor="middle">Immutable images + ECS health checks + circuit breaker + 100% healthy floor mean there is never a half-deployed state visible to users; the same artifact that passed staging is the one promoted.</text></svg>

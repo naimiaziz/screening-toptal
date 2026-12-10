@@ -1,0 +1,61 @@
+name: Rollback
+
+# One-click rollback of an environment to the previous release (or to any release whose
+# images are still in ECR). Database migrations are expand-only, so older code keeps working.
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: 'Environment to roll back'
+        required: true
+        type: choice
+        options: [production, staging]
+        default: production
+      sha:
+        description: 'Release to roll back to (empty = the release before the current one)'
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+env:
+  # Single switch for the region: set the AWS_REGION repository variable (must match the
+  # region the bootstrap stack was applied in). AWS_DR_REGION is optional, see RUNBOOK.md.
+  AWS_REGION: ${{ vars.AWS_REGION || 'eu-north-1' }}
+  AWS_DR_REGION: ${{ vars.AWS_DR_REGION }}
+
+jobs:
+  rollback:
+    name: Roll back ${{ inputs.environment }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    environment: ${{ inputs.environment }}
+    concurrency:
+      group: deploy-${{ inputs.environment }}
+      cancel-in-progress: false
+    permissions:
+      id-token: write
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+      - uses: opentofu/setup-opentofu@v1
+        with:
+          tofu_version: '1.10.6'
+          tofu_wrapper: false
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ inputs.environment == 'production' && vars.AWS_ROLE_PRODUCTION || vars.AWS_ROLE_STAGING }}
+          aws-region: ${{ env.AWS_REGION }}
+      - name: Roll the backend back
+        env:
+          ENVIRONMENT: ${{ inputs.environment }}
+          TARGET: ${{ inputs.sha }}
+        run: ops/scripts/runtime/rollback.sh "$ENVIRONMENT" "$TARGET"
+      - name: Roll the frontend back to the same release
+        env:
+          ENVIRONMENT: ${{ inputs.environment }}
+        run: |
+          sha="$(aws ssm get-parameter --name "/conduit/$ENVIRONMENT/release/current" --query Parameter.Value --output text)"
+          ops/scripts/deploy/frontend-release.sh "$ENVIRONMENT" "$sha"
+          echo "$ENVIRONMENT now runs \`$sha\`" >> "$GITHUB_STEP_SUMMARY"

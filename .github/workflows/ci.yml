@@ -1,0 +1,222 @@
+name: CI
+
+# Every pull request (and every push to a non-default branch) must be green before merge.
+# AWS credentials are used only by `publish-images` (pushes the tested images of every branch
+# push to ECR). Terraform plans run in terraform.yml, only when Terraform code changes.
+on:
+  pull_request:
+  push:
+    branches-ignore: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  NODE_VERSION: '22'
+  HURL_VERSION: '8.1.0'
+  TOFU_VERSION: '1.10.6'
+  ACTIONLINT_VERSION: '1.7.7'
+
+jobs:
+  # ------------------------------------------------------------------ application
+  backend:
+    name: Backend - lint, test, build
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/backend
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: apps/backend/package-lock.json
+      - run: npm ci --no-audit --no-fund
+      - name: Generate the Prisma client (unit tests and the type-check need it)
+        run: npx prisma generate
+      - name: Lint
+        run: npx nx lint api
+      - name: Unit tests
+        run: npx nx test api --passWithNoTests
+      - name: Build
+        run: NX_DAEMON=false npx nx build api
+      - name: Dependency audit (production dependencies, high+)
+        run: npm audit --omit=dev --audit-level=high
+
+  frontend:
+    name: Frontend - test, build, bundle budget
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/frontend
+    steps:
+      - uses: actions/checkout@v7
+      - uses: oven-sh/setup-bun@v2
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - run: bun install --frozen-lockfile
+      - name: Unit tests
+        run: npx vitest run
+      - name: Production build (fails when bundle budgets in angular.json are exceeded)
+        run: npx ng build --configuration production
+
+  # The real deployable images, exercised the way ECS runs them: the api image started
+  # through its entrypoint with the DB_* variables ECS injects, connecting as the
+  # least-privilege role, migrated by the tools image, checked with the API contract tests.
+  api-integration:
+    name: API contract tests on the release images
+    runs-on: ubuntu-24.04-arm # same architecture as the Fargate tasks (ARM64)
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: conduit_admin # the role roles.sql grants default privileges for
+          POSTGRES_PASSWORD: admin-pw
+          POSTGRES_DB: conduit
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U conduit_admin -d conduit" --health-interval 5s
+          --health-timeout 5s --health-retries 12
+    steps:
+      - uses: actions/checkout@v7
+      - uses: docker/setup-buildx-action@v3
+        with:
+          driver: docker # images stay in the local daemon for docker run
+      - name: Build the api and tools images (same script the deploy pipeline uses)
+        run: ops/scripts/ci/build-images.sh "$GITHUB_SHA"
+      - name: Install Hurl (container wrapper on PATH)
+        run: ops/scripts/ci/install-hurl.sh
+      - name: Migrate with the tools image (owner), create the least-privilege role
+        run: |
+          docker run --rm --network host \
+            -e DATABASE_URL="postgresql://conduit_admin:admin-pw@localhost:5432/conduit" \
+            "local/conduit/tools:$GITHUB_SHA" \
+            /opt/conduit/prisma-cli/node_modules/.bin/prisma migrate deploy --schema /opt/conduit/prisma/schema.prisma
+          docker run --rm --network host \
+            -e PGHOST=localhost -e PGUSER=conduit_admin -e PGPASSWORD=admin-pw -e PGDATABASE=conduit -e PGSSLMODE=disable \
+            "local/conduit/tools:$GITHUB_SHA" \
+            psql -v ON_ERROR_STOP=1 -v app_password=app-pw -v dbname=conduit -f /usr/local/lib/conduit/roles.sql
+      - name: Start the api image as conduit_app (production mode, read-only root filesystem)
+        run: |
+          docker run -d --name api --network host --read-only --tmpfs /tmp \
+            -e JWT_SECRET=ci-only-secret \
+            -e DB_HOST=localhost -e DB_PORT=5432 -e DB_NAME=conduit -e DB_USER=conduit_app -e DB_PASSWORD=app-pw \
+            -e PGSSLMODE=disable \
+            "local/conduit/api:$GITHUB_SHA"
+          for _ in $(seq 1 30); do curl -fs http://localhost:3000/health/ready && break; sleep 1; done
+          curl -fs http://localhost:3000/health/ready
+      - name: Core API flow (blocking)
+        run: ops/scripts/ci/api-flow.sh http://localhost:3000
+      - name: Full RealWorld spec suite (report-only - the vendored backend predates parts of the spec)
+        continue-on-error: true
+        run: HOST=http://localhost:3000 specs/api/run-api-tests-hurl.sh
+      - name: The API must have served the release it claims
+        run: |
+          served="$(curl -sI http://localhost:3000/api/tags | tr -d '\r' | awk -F': ' 'tolower($1)=="x-app-version"{print $2}')"
+          test "$served" = "$GITHUB_SHA"
+      - name: API log
+        if: always()
+        run: docker logs --tail 50 api || true
+
+  # ------------------------------------------------------------------ publish
+  # Branch pushes only (never fork PRs): once the code is tested, push the api and tools
+  # images to ECR tagged with the commit sha. Tags are immutable, so a sha is built once;
+  # the Deploy workflow reuses these images instead of rebuilding them.
+  publish-images:
+    name: Publish images to ECR
+    needs: [backend, api-integration]
+    if: github.event_name == 'push' && vars.AWS_ROLE_BUILD != ''
+    runs-on: ubuntu-24.04-arm # native Graviton (ARM64) builds
+    permissions:
+      id-token: write
+      contents: read
+    env:
+      AWS_REGION: ${{ vars.AWS_REGION || 'eu-north-1' }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_BUILD }}
+          aws-region: ${{ env.AWS_REGION }}
+      - uses: docker/setup-buildx-action@v3
+      - name: Build and push api + tools (skipped if this sha is already in ECR)
+        run: ops/scripts/ci/build-images.sh "$GITHUB_SHA" --push
+      - name: Summary
+        run: |
+          {
+            echo "### Images for \`${GITHUB_SHA::7}\`"
+            for r in api tools; do
+              echo "- \`$(aws ecr describe-images --repository-name "conduit/$r" --image-ids "imageTag=$GITHUB_SHA" \
+                --query 'imageDetails[0].imageDigest' --output text)\` conduit/$r"
+            done
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  migrations:
+    name: Migrations are expand-only
+    runs-on: ubuntu-latest
+    if: github.event_name == 'pull_request'
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - run: ops/scripts/ci/check-migrations.sh "origin/${{ github.base_ref }}"
+
+  # ------------------------------------------------------------------ platform code
+  iac:
+    name: IaC - Terraform, Dockerfile, shell, workflows
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: opentofu/setup-opentofu@v1
+        with:
+          tofu_version: ${{ env.TOFU_VERSION }}
+      - uses: terraform-linters/setup-tflint@v4
+      - name: Terraform / OpenTofu - format
+        run: tofu fmt -check -recursive infra/terraform
+      - name: Terraform / OpenTofu - validate every root module
+        run: |
+          # the layers and service read <root>/config/<workspace>.yml, so validate in the staging workspace
+          # (production is rejected until foundation/config/prod.yml sets a domain - by design)
+          for dir in infra/terraform/bootstrap infra/terraform/{foundation,network,database,cluster,entrypoint,operations,service}; do
+            echo "::group::validate $dir"
+            tofu -chdir="$dir" init -backend=false -input=false >/dev/null
+            TF_WORKSPACE=staging tofu -chdir="$dir" validate
+            echo "::endgroup::"
+          done
+      - name: tflint
+        env:
+          TF_WORKSPACE: staging # platform/service need a <root>/config/<workspace>.yml, like validate above
+        run: |
+          tflint --init
+          tflint --recursive --minimum-failure-severity=error
+        working-directory: infra/terraform
+      - name: Dockerfile lint (hadolint)
+        run: docker run --rm -i hadolint/hadolint hadolint --failure-threshold error - < ops/docker/Dockerfile
+      - name: Shell scripts
+        run: |
+          sudo apt-get install -y shellcheck
+          shopt -s globstar
+          shellcheck -x ops/scripts/**/*.sh ops/tests/**/*.sh ops/docker/*.sh
+      - name: Workflow files
+        run: |
+          bash <(curl -fsSL "https://raw.githubusercontent.com/rhysd/actionlint/v${ACTIONLINT_VERSION}/scripts/download-actionlint.bash") "${ACTIONLINT_VERSION}"
+          ./actionlint -color
+
+  perf-gate-selftest:
+    name: Performance gate self-test (detects an injected slowdown)
+    runs-on: ubuntu-latest
+    if: github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch'
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - uses: grafana/setup-k6-action@v1
+      - run: ops/tests/perf/selftest.sh

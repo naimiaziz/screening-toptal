@@ -1,0 +1,177 @@
+name: Terraform plan
+
+# Runs only when Terraform code changes, and plans only the layers that changed.
+# Each layer is its own root with its own state (infra/terraform/<layer>):
+#
+#   changed path                                   -> planned
+#   infra/terraform/<layer>/**                     -> that layer (incl. <layer>/config/common.yaml)
+#   infra/terraform/<layer>/config/staging.yml     -> that layer, staging only
+#   infra/terraform/<layer>/config/prod.yml        -> that layer, production only
+#   modules/foundation                             -> foundation
+#   modules/network                                -> network
+#   modules/database, modules/backup               -> database
+#   modules/compute                                -> cluster
+#   modules/edge                                   -> entrypoint
+#   modules/monitoring                             -> operations
+#   modules/env, modules/upstream                  -> every layer + service
+#   infra/terraform/bootstrap/**                   -> no plan (local state): a notice to apply it by hand
+#
+# Environments: staging, plus production when ENABLE_PRODUCTION=true. Plans are read-only
+# (conduit-gha-plan role, no state lock, no workspace creation) and never apply anything.
+# A layer whose lower layers are not applied yet reports "not plannable yet".
+on:
+  push:
+    branches-ignore: [main]
+    paths: ['infra/terraform/**', '.github/workflows/terraform.yml', 'ops/scripts/ci/tf-plan.sh', 'ops/scripts/common.sh']
+  pull_request:
+    paths: ['infra/terraform/**', '.github/workflows/terraform.yml', 'ops/scripts/ci/tf-plan.sh', 'ops/scripts/common.sh']
+  workflow_dispatch: # plans every layer
+
+concurrency:
+  group: terraform-plan-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  TOFU_VERSION: '1.10.6'
+  AWS_REGION: ${{ vars.AWS_REGION || 'eu-north-1' }}
+  AWS_DR_REGION: ${{ vars.AWS_DR_REGION }}
+
+jobs:
+  changes:
+    name: Which layers changed?
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.detect.outputs.matrix }}
+      bootstrap: ${{ steps.detect.outputs.bootstrap }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - id: detect
+        env:
+          EVENT: ${{ github.event_name }}
+          BEFORE: ${{ github.event.before }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          ENABLE_PRODUCTION: ${{ vars.ENABLE_PRODUCTION }}
+        run: |
+          envs=(staging)
+          [ "$ENABLE_PRODUCTION" = true ] && envs+=(production)
+
+          if [ "$EVENT" = workflow_dispatch ]; then
+            files="infra/terraform/modules/env/main.tf"
+          else
+            if [ "$EVENT" = pull_request ]; then base="$PR_BASE"; else base="$BEFORE"; fi
+            # first push of a new branch: compare with main
+            if [ -z "$base" ] || ! git cat-file -e "$base^{commit}" 2>/dev/null || [ "$base" = "$(printf '0%.0s' $(seq 1 ${#base}))" ]; then
+              base="$(git merge-base origin/main HEAD 2>/dev/null || git rev-parse HEAD~1)"
+            fi
+            files="$(git diff --name-only "$base" HEAD)"
+          fi
+          printf 'changed files:\n%s\n' "$files"
+
+          want=""
+          add() { want="$want$1/$2"$'\n'; }
+          all="foundation network database cluster entrypoint operations service"
+          for f in $files; do
+            layers=""; scope=all
+            case "$f" in
+              infra/terraform/bootstrap/*) continue ;;
+              infra/terraform/modules/foundation/*) layers=foundation ;;
+              infra/terraform/modules/network/*) layers=network ;;
+              infra/terraform/modules/database/* | infra/terraform/modules/backup/*) layers=database ;;
+              infra/terraform/modules/compute/*) layers=cluster ;;
+              infra/terraform/modules/edge/*) layers=entrypoint ;;
+              infra/terraform/modules/monitoring/*) layers=operations ;;
+              infra/terraform/modules/* | .github/workflows/terraform.yml | ops/scripts/ci/tf-plan.sh | ops/scripts/common.sh)
+                layers="$all" ;;
+              infra/terraform/*/config/staging.yml) layers="$(echo "$f" | cut -d/ -f3)"; scope=staging ;;
+              infra/terraform/*/config/prod.yml) layers="$(echo "$f" | cut -d/ -f3)"; scope=production ;;
+              infra/terraform/*/*) layers="$(echo "$f" | cut -d/ -f3)" ;;
+            esac
+            for l in $layers; do
+              # only real stacks: deleted or unknown folders (old platform/, config/...) are ignored
+              case " $all " in *" $l "*) ;; *) continue ;; esac
+              for e in "${envs[@]}"; do
+                if [ "$scope" = all ] || [ "$scope" = "$e" ]; then add "$l" "$e"; fi
+              done
+            done
+          done
+
+          matrix="$(printf '%s' "$want" | sort -u |
+            jq -R -s -c 'split("\n") | map(select(length > 0) | split("/") | {stack: .[0], environment: .[1]})')"
+          echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
+          if echo "$files" | grep -q '^infra/terraform/bootstrap/'; then echo "bootstrap=true" >> "$GITHUB_OUTPUT"; fi
+          echo "plans: $matrix"
+
+  bootstrap:
+    name: Bootstrap changed
+    needs: changes
+    if: needs.changes.outputs.bootstrap == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          echo "::notice title=Bootstrap changed::infra/terraform/bootstrap has local state and is applied by hand: cd infra/terraform/bootstrap && tofu plan && tofu apply"
+
+  plan:
+    name: plan ${{ matrix.stack }} (${{ matrix.environment }})
+    needs: changes
+    if: needs.changes.outputs.matrix != '[]' && needs.changes.outputs.matrix != '' && vars.AWS_ROLE_PLAN != '' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.changes.outputs.matrix) }}
+    permissions:
+      id-token: write
+      contents: read
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: opentofu/setup-opentofu@v1
+        with:
+          tofu_version: ${{ env.TOFU_VERSION }}
+          tofu_wrapper: false
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_PLAN }}
+          aws-region: ${{ env.AWS_REGION }}
+      - name: tofu plan
+        id: plan
+        env:
+          STACK: ${{ matrix.stack }}
+          ENVIRONMENT: ${{ matrix.environment }}
+        run: |
+          rc=0
+          ops/scripts/ci/tf-plan.sh "$STACK" "$ENVIRONMENT" plan.txt || rc=$?
+          cat plan.txt
+          case "$rc" in 0) result="no changes" ;; 2) result="changes" ;; *) result="FAILED" ;; esac
+          echo "result=$result" >> "$GITHUB_OUTPUT"
+          summary="$(grep -E '^(Plan:|No changes\.)' plan.txt | tail -1 || true)"
+          {
+            echo "### $STACK / $ENVIRONMENT: $result"
+            [ -n "$summary" ] && echo "\`$summary\`"
+            echo "<details><summary>plan output</summary>"; echo; echo '```'; tail -c 60000 plan.txt; echo '```'; echo "</details>"
+          } >> "$GITHUB_STEP_SUMMARY"
+          [ "$rc" -ne 1 ] # 2 = changes present is a successful plan
+      - name: Comment on the pull request
+        if: always() && github.event_name == 'pull_request' && steps.plan.outcome != 'skipped'
+        uses: actions/github-script@v7
+        env:
+          STACK: ${{ matrix.stack }}
+          ENVIRONMENT: ${{ matrix.environment }}
+          RESULT: ${{ steps.plan.outputs.result }}
+        with:
+          script: |
+            const fs = require('fs');
+            let plan = fs.existsSync('plan.txt') ? fs.readFileSync('plan.txt', 'utf8') : '(no plan output)';
+            if (plan.length > 60000) plan = '... (truncated)\n' + plan.slice(-60000);
+            const marker = `<!-- tf-plan:${process.env.STACK}:${process.env.ENVIRONMENT} -->`;
+            const body = `${marker}\n### Terraform plan: ${process.env.STACK} / ${process.env.ENVIRONMENT} (${process.env.RESULT})\n<details><summary>Show plan</summary>\n\n\`\`\`\n${plan}\n\`\`\`\n</details>`;
+            const { owner, repo } = context.repo;
+            const comments = await github.paginate(github.rest.issues.listComments, { owner, repo, issue_number: context.issue.number });
+            const old = comments.find(c => c.body.startsWith(marker));
+            if (old) await github.rest.issues.updateComment({ owner, repo, comment_id: old.id, body });
+            else await github.rest.issues.createComment({ owner, repo, issue_number: context.issue.number, body });

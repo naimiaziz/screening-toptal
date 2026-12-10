@@ -1,0 +1,8 @@
+# Settings of this layer only. The workspace picks the override file (shallow merge, it wins):
+#   staging -> staging.yml, production -> prod.yml
+cloudfront_price_class: PriceClass_100
+# WAF (per IP, per 5 minutes)
+waf_rate_limit_per_5min: 6000
+waf_auth_rate_limit_per_5min: 100
+log_retention_days: 30    # WAF logs
+ephemeral: false          # true: SPA bucket is force-destroyed

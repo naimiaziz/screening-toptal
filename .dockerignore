@@ -1,0 +1,14 @@
+# Build context is the repository root (ops/docker/Dockerfile). Send only what the
+# images need: the backend sources, the ops scripts and the database role definitions.
+**
+!apps/backend/package.json
+!apps/backend/package-lock.json
+!apps/backend/nx.json
+!apps/backend/project.json
+!apps/backend/tsconfig*.json
+!apps/backend/jest.preset.js
+!apps/backend/src/**
+!ops/docker/**
+!ops/scripts/backup/**
+!ops/db/**
+apps/backend/src/tests/**
