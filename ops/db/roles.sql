@@ -9,7 +9,9 @@ SELECT NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'conduit_app') AS needs_
   CREATE ROLE conduit_app LOGIN;
 \endif
 
-ALTER ROLE conduit_app WITH LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE CONNECTION LIMIT 200 PASSWORD :'app_password';
+-- No NOSUPERUSER here: since PostgreSQL 16 only a true superuser may touch that attribute,
+-- and the RDS master user is rds_superuser. CREATE ROLE never grants SUPERUSER anyway.
+ALTER ROLE conduit_app WITH LOGIN NOCREATEDB NOCREATEROLE CONNECTION LIMIT 200 PASSWORD :'app_password';
 ALTER ROLE conduit_app SET statement_timeout = '15s';
 ALTER ROLE conduit_app SET lock_timeout = '5s';
 ALTER ROLE conduit_app SET idle_in_transaction_session_timeout = '30s';
