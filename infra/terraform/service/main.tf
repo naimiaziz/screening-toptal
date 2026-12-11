@@ -309,6 +309,8 @@ resource "aws_ssm_parameter" "release" {
     current     = var.release_sha
     api-image   = var.api_image
     tools-image = var.tools_image
+    # Lives and dies with the service stack: after a destroy the next deploy migrates again.
+    schema = var.schema_version != "" ? var.schema_version : "unknown"
   }
 
   name  = "/conduit/${local.environment}/release/${each.key}"

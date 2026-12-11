@@ -46,6 +46,10 @@ for target in api tools; do
     args=(build --platform "$platform" --target "$target" --build-arg "APP_VERSION=$sha"
       --file "$REPO_ROOT/ops/docker/Dockerfile" --tag "$ref" --provenance=false)
     if [ "$push" = 1 ]; then args+=(--push); else args+=(--load); fi
+    # BUILD_CACHE=gha (CI): reuse unchanged layers (npm ci, base image) across runs
+    if [ "${BUILD_CACHE:-}" = gha ]; then
+      args+=(--cache-from "type=gha,scope=$target-$platform" --cache-to "type=gha,mode=max,scope=$target-$platform")
+    fi
     docker buildx "${args[@]}" "$REPO_ROOT"
   fi
   [ "$push" = 1 ] || continue

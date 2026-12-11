@@ -21,7 +21,6 @@ permissions:
 
 env:
   NODE_VERSION: '22'
-  HURL_VERSION: '8.1.0'
   TOFU_VERSION: '1.10.6'
   ACTIONLINT_VERSION: '1.7.7'
 
@@ -162,7 +161,10 @@ jobs:
           role-to-assume: ${{ vars.AWS_ROLE_BUILD }}
           aws-region: ${{ env.AWS_REGION }}
       - uses: docker/setup-buildx-action@v3
+      - uses: crazy-max/ghaction-github-runtime@v3 # exposes the Actions cache to buildx (type=gha)
       - name: Build and push api + tools (skipped if this sha is already in ECR)
+        env:
+          BUILD_CACHE: gha
         run: ops/scripts/ci/build-images.sh "$GITHUB_SHA" --push
       - uses: actions/download-artifact@v4
         with:
@@ -265,7 +267,8 @@ jobs:
   perf-gate-selftest:
     name: Performance gate self-test (detects an injected slowdown)
     runs-on: ubuntu-latest
-    if: github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch'
+    # on hold with the staging load test (repository variable PERF_ENABLED = 'true')
+    if: vars.PERF_ENABLED == 'true' && (github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch')
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v4
