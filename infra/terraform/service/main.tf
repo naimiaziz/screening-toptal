@@ -148,6 +148,9 @@ resource "aws_ecs_service" "api" {
   enable_ecs_managed_tags            = true
   propagate_tags                     = "SERVICE"
   wait_for_steady_state              = false # deploy.sh waits and decides about rollback
+  # Required by the provider to change capacity_provider_strategy (FARGATE <-> FARGATE_SPOT).
+  # Only takes effect when the service itself changes, which already means a new deployment.
+  force_new_deployment = true
 
   capacity_provider_strategy {
     capacity_provider = local.p.use_fargate_spot ? "FARGATE_SPOT" : "FARGATE"

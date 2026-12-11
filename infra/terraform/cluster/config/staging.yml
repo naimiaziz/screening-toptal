@@ -1,2 +1,3 @@
 enable_exec: true         # shell into a task for debugging (audited)
 ephemeral: true
+use_fargate_spot: true    # ~70% cheaper; a task can be reclaimed with 2 min notice (fine for staging)
