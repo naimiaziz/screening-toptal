@@ -101,8 +101,8 @@ jobs:
           fi
           { echo "sha=$sha"; echo "current=$current"; echo "ready=true"; } >> "$GITHUB_OUTPUT"
 
-      - name: Backend - ${{ inputs.rollback && 'rollback (no migration, no snapshot)' || 'migrate task -> rolling ECS deployment -> smoke; auto-rollback on failure' }}
-        id: backend
+      - name: ${{ inputs.rollback && 'Rollback (no migration, no snapshot)' || 'Migrate -> rolling ECS deployment -> frontend -> smoke; auto-rollback on failure' }}
+        id: deploy
         if: steps.check.outputs.ready == 'true'
         env:
           SHA: ${{ steps.check.outputs.sha }}
@@ -112,28 +112,7 @@ jobs:
           else
             ops/scripts/deploy/deploy.sh "$ENVIRONMENT" "$SHA"
           fi
-      - name: Frontend (S3 + CloudFront invalidation)
-        if: steps.check.outputs.ready == 'true'
-        env:
-          SHA: ${{ steps.check.outputs.sha }}
-        run: ops/scripts/deploy/frontend-release.sh "$ENVIRONMENT" "$SHA"
-      - name: Smoke test through the public URL
-        id: deploy
-        if: steps.check.outputs.ready == 'true'
-        env:
-          SHA: ${{ steps.check.outputs.sha }}
-        run: |
-          url="$(tofu -chdir=infra/terraform/entrypoint output -raw site_url)"
-          alb="$(tofu -chdir=infra/terraform/cluster output -raw alb_dns_name)"
-          ops/scripts/ci/smoke-test.sh "$url" --expect-version "$SHA" --alb-host "$alb"
-          echo "url=$url" >> "$GITHUB_OUTPUT"
-      - name: Roll back (backend deployed but frontend or smoke test failed)
-        if: failure() && !inputs.rollback && steps.backend.outcome == 'success' && steps.check.outputs.current != '' && steps.check.outputs.current != 'None'
-        env:
-          PREVIOUS: ${{ steps.check.outputs.current }}
-        run: |
-          ops/scripts/runtime/rollback.sh "$ENVIRONMENT" "$PREVIOUS"
-          ops/scripts/deploy/frontend-release.sh "$ENVIRONMENT" "$PREVIOUS"
+          echo "url=$(tofu -chdir=infra/terraform/entrypoint output -raw site_url)" >> "$GITHUB_OUTPUT"
       - name: Summary
         if: always() && steps.check.outputs.ready == 'true'
         env:

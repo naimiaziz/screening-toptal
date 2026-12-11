@@ -151,7 +151,6 @@ jobs:
           SHA: ${{ inputs.release }}
         run: |
           ops/scripts/deploy/deploy.sh "$ENVIRONMENT" "$SHA"
-          ops/scripts/deploy/frontend-release.sh "$ENVIRONMENT" "$SHA"
           echo "Site: $(tofu -chdir=infra/terraform/entrypoint output -raw site_url)" >> "$GITHUB_STEP_SUMMARY"
 
   # ---------------------------------------------------------------- destroy (reverse order, one job)

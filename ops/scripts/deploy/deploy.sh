@@ -26,9 +26,10 @@
 #   5. apply the service stack with the new API image -> new task definition revision ->
 #      ECS rolling deployment (100% healthy minimum, ALB health gated, circuit breaker and
 #      5xx / p99 guard alarms roll it back automatically)
-#   6. wait for the deployment, then smoke test the public URL; every sampled response
-#      must come from the new release
-#   7. on any failure: re-apply the previous release (unless --no-auto-rollback)
+#   6. wait for the deployment, publish the release's frontend (S3 + CloudFront), then
+#      smoke test the public URL; every sampled response must come from the new release
+#   7. on any failure: re-apply the previous release, backend and frontend
+#      (unless --no-auto-rollback)
 #
 # Exit codes: 0 ok | 1 failed, rolled back (or nothing to roll back to) | 2 usage
 #             3 failed AND rollback failed (page a human)
@@ -132,6 +133,7 @@ rollback() {
   publish_metric Conduit/Deploy Rollbacks 1 "$env"
   service_apply "$prev_api" "$prev_tools" "$prev_sha" true || return 1
   "$HERE/../ci/wait-ecs-deployment.sh" "$env" --task-definition "$(tfs output -raw api_task_definition)" --timeout 1800 || return 1
+  "$HERE/frontend-release.sh" "$env" "$prev_sha" || return 1
   "$HERE/../ci/smoke-test.sh" "$site_url" --expect-version "$prev_sha" || return 1
   log "rollback to $prev_sha complete"
 }
@@ -173,6 +175,10 @@ log "rolling out $sha"
 service_apply "$new_api" "$new_tools" "$sha" true || fail "service stack apply failed"
 "$HERE/../ci/wait-ecs-deployment.sh" "$env" --task-definition "$(tfs output -raw api_task_definition)" --timeout 2400 ||
   fail "rolling deployment failed"
+
+# The frontend goes out after the API it talks to, and before the smoke test (which checks
+# the SPA too: on the first deployment of an environment there is no SPA before this).
+"$HERE/frontend-release.sh" "$env" "$sha" || fail "frontend publish failed"
 
 smoke_args=("$site_url" --expect-version "$sha")
 [ -n "$alb" ] && smoke_args+=(--alb-host "$alb")
