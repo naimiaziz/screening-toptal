@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Put a `hurl` command on PATH that runs the official Hurl container image.
 #
-#   HURL_VERSION=8.1.0 ops/scripts/ci/install-hurl.sh [bin-dir]
+#   ops/scripts/ci/install-hurl.sh [bin-dir]        (HURL_VERSION=x.y.z to override)
 #
 # Why a container: the upstream .deb depends on Ubuntu package names (libcurl4,
 # libxml2) that change between Ubuntu releases, so `apt-get install hurl.deb`
@@ -10,7 +10,7 @@
 # repository at the same path, so absolute .hurl paths keep working.
 set -euo pipefail
 
-version="${HURL_VERSION:?set HURL_VERSION}"
+version="${HURL_VERSION:-8.1.0}" # single pin for every workflow (reusable ones do not inherit env)
 image="ghcr.io/orange-opensource/hurl:$version"
 root="$(cd "$(dirname "$0")/../../.." && pwd)"
 bin_dir="${1:-${RUNNER_TEMP:-${TMPDIR:-/tmp}}/hurl-bin}"

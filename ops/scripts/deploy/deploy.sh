@@ -5,6 +5,7 @@
 #
 #   --skip-snapshot      do not take a pre-deploy RDS snapshot (default: yes for production)
 #   --skip-migrate       do not run database migrations
+#   --force-migrate      run the migration task even if the schema did not change
 #   --no-auto-rollback   leave a failed rollout in place for inspection
 #   --plan-only          show the Terraform plan of the service stack and stop
 #
@@ -19,16 +20,19 @@
 #   1. resolve the images built for <sha> (conduit/api, conduit/tools) to their digests
 #   2. check the six platform layers are applied (fails with a hint otherwise)
 #   3. [production] manual RDS snapshot
-#   4. migrate: apply the service stack with the NEW tools image (API unchanged), then run
+#   4. migrate (skipped when the release has the same migrations + roles.sql as the last
+#      migrated one - saves the one-off Fargate task): apply the service stack with the NEW
+#      tools image (API unchanged), then run
 #      the migration as a one-off ECS task and check its exit code. Migrations are
 #      expand-only, so the running API keeps working on the new schema.
 #      On the very first deployment the API service does not exist yet at this point.
 #   5. apply the service stack with the new API image -> new task definition revision ->
 #      ECS rolling deployment (100% healthy minimum, ALB health gated, circuit breaker and
 #      5xx / p99 guard alarms roll it back automatically)
-#   6. wait for the deployment, then smoke test the public URL; every sampled response
-#      must come from the new release
-#   7. on any failure: re-apply the previous release (unless --no-auto-rollback)
+#   6. wait for the deployment, publish the release's frontend (S3 + CloudFront), then
+#      smoke test the public URL; every sampled response must come from the new release
+#   7. on any failure: re-apply the previous release, backend and frontend
+#      (unless --no-auto-rollback)
 #
 # Exit codes: 0 ok | 1 failed, rolled back (or nothing to roll back to) | 2 usage
 #             3 failed AND rollback failed (page a human)
@@ -54,6 +58,7 @@ while [ $# -gt 0 ]; do
   case "$1" in
     --skip-snapshot) snapshot=0 ;;
     --skip-migrate) migrate=0 ;;
+    --force-migrate) migrate=2 ;;
     --no-auto-rollback) auto_rollback=0 ;;
     --plan-only) plan_only=1 ;;
     *) die "unknown option $1" 2 ;;
@@ -81,6 +86,14 @@ new_tools="$(image_for_release tools "$sha")" ||
 prev_sha="$(ssm_value "$ssm_prefix/current")"
 prev_api="$(ssm_value "$ssm_prefix/api-image")"
 prev_tools="$(ssm_value "$ssm_prefix/tools-image")"
+prev_schema="$(ssm_value "$ssm_prefix/schema")"
+# Schema fingerprint = git object ids of the migrations folder and roles.sql at <sha>.
+# Unknown (commit not in the local clone) -> empty -> always migrate.
+new_schema=""
+if m="$(git -C "$REPO_ROOT" rev-parse "$sha:apps/backend/src/prisma/migrations" 2>/dev/null)" &&
+  r="$(git -C "$REPO_ROOT" rev-parse "$sha:ops/db/roles.sql" 2>/dev/null)"; then
+  new_schema="m${m:0:16}-r${r:0:16}"
+fi
 service_status="$(aws ecs describe-services --cluster "$(ecs_cluster "$env")" --services "$(ecs_service "$env")" \
   --query 'services[0].status' --output text 2>/dev/null || true)"
 first=0
@@ -91,9 +104,11 @@ log "deploying $sha to $env; currently running: ${prev_sha:-<nothing>}"
 log "  api   $new_api"
 log "  tools $new_tools"
 
+schema="$prev_schema" # what the database holds; updated once a migration succeeds
 service_apply() { # api-image tools-image release-sha api-enabled
   tfs apply -auto-approve "${service_base_args[@]}" \
-    -var "api_image=$1" -var "tools_image=$2" -var "release_sha=$3" -var "api_enabled=$4"
+    -var "api_image=$1" -var "tools_image=$2" -var "release_sha=$3" -var "api_enabled=$4" \
+    -var "schema_version=$schema"
 }
 
 # ------------------------------------------------------------------ 2. platform present?
@@ -132,6 +147,7 @@ rollback() {
   publish_metric Conduit/Deploy Rollbacks 1 "$env"
   service_apply "$prev_api" "$prev_tools" "$prev_sha" true || return 1
   "$HERE/../ci/wait-ecs-deployment.sh" "$env" --task-definition "$(tfs output -raw api_task_definition)" --timeout 1800 || return 1
+  "$HERE/frontend-release.sh" "$env" "$prev_sha" || return 1
   "$HERE/../ci/smoke-test.sh" "$site_url" --expect-version "$prev_sha" || return 1
   log "rollback to $prev_sha complete"
 }
@@ -155,7 +171,11 @@ if [ "$snapshot" = 1 ] && [ "$first" = 0 ]; then
 fi
 
 # ------------------------------------------------------------------ 4. migrate
-if [ "$migrate" = 1 ]; then
+if [ "$migrate" = 1 ] && [ "$first" = 0 ] && [ -n "$new_schema" ] && [ "$new_schema" = "$prev_schema" ]; then
+  log "migrations and roles.sql unchanged since the last migrated release ($new_schema) - skipping the migration task"
+  migrate=0
+fi
+if [ "$migrate" != 0 ]; then
   if [ "$first" = 1 ]; then
     log "first deployment: creating the task definitions without the API service"
     service_apply "$new_api" "$new_tools" "$sha" false || fail "service stack (tools) apply failed"
@@ -164,6 +184,7 @@ if [ "$migrate" = 1 ]; then
     service_apply "$prev_api" "$new_tools" "$prev_sha" true || fail "service stack (tools) apply failed"
   fi
   "$HERE/../ci/run-ecs-task.sh" "$env" "$(tools_family "$env")" --timeout 1800 || fail "database migration failed"
+  schema="$new_schema"
 elif [ "$first" = 1 ]; then
   die "the first deployment of $env needs the migration step (do not pass --skip-migrate)" 2
 fi
@@ -173,6 +194,10 @@ log "rolling out $sha"
 service_apply "$new_api" "$new_tools" "$sha" true || fail "service stack apply failed"
 "$HERE/../ci/wait-ecs-deployment.sh" "$env" --task-definition "$(tfs output -raw api_task_definition)" --timeout 2400 ||
   fail "rolling deployment failed"
+
+# The frontend goes out after the API it talks to, and before the smoke test (which checks
+# the SPA too: on the first deployment of an environment there is no SPA before this).
+"$HERE/frontend-release.sh" "$env" "$sha" || fail "frontend publish failed"
 
 smoke_args=("$site_url" --expect-version "$sha")
 [ -n "$alb" ] && smoke_args+=(--alb-host "$alb")

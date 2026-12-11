@@ -478,8 +478,10 @@ resource "aws_cloudwatch_metric_alarm" "guard_latency" {
   period              = 60
   comparison_operator = "GreaterThanThreshold"
   threshold           = var.latency_p99_threshold_seconds
-  evaluation_periods  = 5
-  datapoints_to_alarm = 3
+  # ECS keeps a deployment IN_PROGRESS for period x evaluation_periods of its alarms before
+  # marking it COMPLETED: 3 x 60s keeps that watch window at ~3 min (was 5 min).
+  evaluation_periods  = 3
+  datapoints_to_alarm = 2
   treat_missing_data  = "notBreaching"
   alarm_actions       = [var.alerts_topic_arn]
   dimensions = {

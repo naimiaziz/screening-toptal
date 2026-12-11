@@ -16,6 +16,12 @@ variable "release_sha" {
   type        = string
 }
 
+variable "schema_version" {
+  description = "Fingerprint of the migrations + roles.sql last applied to this environment's database (set by deploy.sh; lets it skip the migration task when nothing changed)."
+  type        = string
+  default     = ""
+}
+
 variable "api_image" {
   description = "API image pinned by digest: <account>.dkr.ecr.<region>.amazonaws.com/conduit/api@sha256:..."
   type        = string

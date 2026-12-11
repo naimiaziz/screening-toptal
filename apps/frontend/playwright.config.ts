@@ -13,6 +13,10 @@ const remote = process.env.E2E_BASE_URL;
 export default defineConfig({
   ...baseConfig,
   testDir: '../../specs/e2e',
+  // Against a deployed environment the spec files run in parallel (each test registers its
+  // own users/articles), one retry: ~4x faster than the serial local default.
+  workers: remote ? 4 : baseConfig.workers,
+  retries: remote ? 1 : baseConfig.retries,
   reporter: process.env.CI ? [['list'], ['html', { open: 'never' }], ['junit', { outputFile: 'e2e-results.xml' }]] : 'html',
   use: {
     ...baseConfig.use,

@@ -8,8 +8,8 @@
 # expand-only, so the old code runs on the new schema. If data was damaged, use
 # ops/scripts/backup/rds-pitr-restore.sh or conduit-db-restore instead (see RUNBOOK.md).
 #
-# The static frontend is rolled back by re-running the deploy-frontend step for that sha
-# (Actions > Deploy with "rollback" ticked does both).
+# The static frontend of that sha is published again too (deploy.sh does both).
+# From GitHub: Actions > Deploy with "rollback" ticked.
 set -Eeuo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 # shellcheck source=ops/scripts/common.sh

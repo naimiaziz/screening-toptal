@@ -122,7 +122,7 @@ full_sha() { # sha | short-sha
 # Git tree hash of a commit: identical code gives the identical tree, whatever the commit
 # (a merge or squash commit on main has the tree of the tested branch head when that
 # branch was up to date). Images are also tagged tree-<hash> so main can reuse them.
-tree_of() { git -C "$REPO_ROOT" rev-parse "$1^{tree}" 2>/dev/null; }
+tree_of() { git -C "$REPO_ROOT" rev-parse --verify -q "$1^{tree}" 2>/dev/null; }
 
 ecr_has_tag() { # repo tag
   aws ecr describe-images --repository-name "$1" --image-ids "imageTag=$2" >/dev/null 2>&1
