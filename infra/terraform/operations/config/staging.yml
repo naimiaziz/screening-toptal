@@ -1,1 +1,2 @@
-{}
+# db.t4g.micro (1 GiB): normally 60-90 MiB free (PostgreSQL cache), so alarm well below that
+db_memory_alarm_mib: 32

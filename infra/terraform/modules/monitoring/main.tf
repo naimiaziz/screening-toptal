@@ -316,13 +316,13 @@ resource "aws_cloudwatch_metric_alarm" "rds_storage" {
 
 resource "aws_cloudwatch_metric_alarm" "rds_memory" {
   alarm_name          = "${var.name}-rds-freeable-memory-low"
-  alarm_description   = "RDS freeable memory below 128 MiB"
+  alarm_description   = "RDS freeable memory below ${var.rds_memory_alarm_mib} MiB"
   namespace           = "AWS/RDS"
   metric_name         = "FreeableMemory"
   statistic           = "Minimum"
   period              = 300
   evaluation_periods  = 3
-  threshold           = 134217728
+  threshold           = var.rds_memory_alarm_mib * 1024 * 1024
   comparison_operator = "LessThanThreshold"
   treat_missing_data  = "notBreaching"
   alarm_actions       = local.alarm_actions

@@ -70,6 +70,12 @@ variable "rds_free_storage_alarm_gb" {
   default = 5
 }
 
+variable "rds_memory_alarm_mib" {
+  description = "Alarm when RDS FreeableMemory stays below this many MiB. Size it to the instance class: PostgreSQL keeps most of RAM as cache, so a small instance normally shows little free memory."
+  type        = number
+  default     = 128
+}
+
 variable "rds_connections_alarm" {
   description = "Alarm threshold for DatabaseConnections (roughly 80% of max_connections for the instance class)."
   type        = number

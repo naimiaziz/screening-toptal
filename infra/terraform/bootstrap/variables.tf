@@ -52,7 +52,7 @@ variable "ecr_repositories" {
 }
 
 variable "ecr_keep_images" {
-  description = "Images kept per repository (older releases expire; this is the rollback window)."
+  description = "Branch/main builds kept per repository (version images v* are always kept)."
   type        = number
-  default     = 50
+  default     = 20
 }
