@@ -28,6 +28,8 @@ jobs:
   # ------------------------------------------------------------------ application
   backend:
     name: Backend - lint, test, build
+    # PR from a branch of this repo: the push run already tested this commit (its checks show on the PR)
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository || github.actor == 'dependabot[bot]'
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -53,6 +55,8 @@ jobs:
 
   frontend:
     name: Frontend - test, build, bundle budget
+    # PR from a branch of this repo: the push run already tested this commit (its checks show on the PR)
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository || github.actor == 'dependabot[bot]'
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -86,6 +90,8 @@ jobs:
   # least-privilege role, migrated by the tools image, checked with the API contract tests.
   api-integration:
     name: API contract tests on the release images
+    # PR from a branch of this repo: the push run already tested this commit (its checks show on the PR)
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository || github.actor == 'dependabot[bot]'
     runs-on: ubuntu-24.04-arm # same architecture as the Fargate tasks (ARM64)
     services:
       postgres:
@@ -226,6 +232,8 @@ jobs:
   # ------------------------------------------------------------------ platform code
   iac:
     name: IaC - Terraform, Dockerfile, shell, workflows
+    # PR from a branch of this repo: the push run already tested this commit (its checks show on the PR)
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository || github.actor == 'dependabot[bot]'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7

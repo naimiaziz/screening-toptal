@@ -211,16 +211,24 @@ resource "aws_ecr_lifecycle_policy" "this" {
   for_each   = aws_ecr_repository.this
   repository = each.value.name
   policy = jsonencode({
+    # An image matched by a higher-priority rule is never expired by a lower one, so rule 1
+    # protects every version (vX.Y.Z) forever: production deploys and rollbacks use them.
     rules = [
       {
         rulePriority = 1
+        description  = "Keep every version image (tagged v*)"
+        selection    = { tagStatus = "tagged", tagPrefixList = ["v"], countType = "imageCountMoreThan", countNumber = 9999 }
+        action       = { type = "expire" }
+      },
+      {
+        rulePriority = 2
         description  = "Drop untagged layers/manifests after a day"
         selection    = { tagStatus = "untagged", countType = "sinceImagePushed", countUnit = "days", countNumber = 1 }
         action       = { type = "expire" }
       },
       {
-        rulePriority = 2
-        description  = "Keep the most recent releases (rollback window)"
+        rulePriority = 3
+        description  = "Keep the newest branch/main builds (staging rollback window)"
         selection    = { tagStatus = "any", countType = "imageCountMoreThan", countNumber = var.ecr_keep_images }
         action       = { type = "expire" }
       },

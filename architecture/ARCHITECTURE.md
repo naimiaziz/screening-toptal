@@ -33,7 +33,7 @@ shipped, observed, protected and recovered.
 | **Edge** | Route 53, CloudFront (TLS, HTTP/3, security headers), AWS WAFv2 (managed rules, rate limits, 100/5 min on login and register), S3 SPA bucket (private, Origin Access Control) | AWS global edge, S3 in the region | Managed, effectively unlimited | Static assets keep serving even if the API tier is down |
 | **Application** | ALB, ECS service on **Fargate**: the API container (Node 22 + Express, non-root, read-only root filesystem) | Private subnets, 3 AZs, no public IPs (awsvpc: one ENI per task) | Application Auto Scaling on CPU (50 %) and ALB requests per task (3000/min); production 3 to 12 tasks | Failed health check: task replaced. AZ lost: the other two keep serving |
 | **Data** | RDS PostgreSQL 16 (Multi-AZ in production), KMS-encrypted, TLS enforced | Isolated subnets with no route to the internet | Vertical (instance class), storage autoscaling to 1 TB | Synchronous standby, automatic failover (about 1 to 2 minutes), zero data loss |
-| **Operations** | "tools" container image run as **one-off ECS tasks**: migrations (started by the deploy), daily dump and weekly restore proof (EventBridge Scheduler) | Private subnets, own security group | n/a, nothing runs between jobs | A failed job is retried by the scheduler and raises an alarm; no user traffic depends on it |
+| **Operations** | "tools" container image run as **one-off ECS tasks**: migrations (started by the deploy), daily dump and a restore proof twice a week (EventBridge Scheduler) | Private subnets, own security group | n/a, nothing runs between jobs | A failed job is retried by the scheduler and raises an alarm; no user traffic depends on it |
 
 Only CloudFront is reachable from the internet. The ALB security group admits the CloudFront
 managed prefix list only, and the ALB listener answers 403 unless the request carries a secret
@@ -54,30 +54,36 @@ WAF even by another CloudFront distribution.
 ## 3. How it is provisioned
 
 ```
-infra/terraform/bootstrap   once per AWS account: state bucket, artifact bucket, ECR repositories
-                            (conduit/api, conduit/tools), GitHub OIDC roles
-infra/terraform/envs/*      PLATFORM stack, one root module per environment: everything that does
-                            not change with a release (applied when infrastructure code changes)
+infra/terraform/bootstrap   once per AWS account (local state): state bucket, artifact bucket, ECR
+                            repositories (conduit/api, conduit/tools), GitHub OIDC roles
+infra/terraform/<layer>     the PLATFORM, six root modules applied bottom-up, one state each
+                            (envs/<env>/<layer>.tfstate), workspace = environment:
+                              foundation  KMS key, log groups, SNS topic, ALB log bucket
+                              network     VPC, public / app / data subnets, NAT, endpoints, flow logs, SGs
+                              database    RDS, parameter group, secrets, AWS Backup, dump bucket
+                              cluster     ALB, ECS cluster, IAM roles, deploy-guard alarms, ECS event log
+                              entrypoint  CloudFront, WAF, SPA bucket, certificates, DNS
+                              operations  metric filters, alarms, dashboard, Logs Insights queries
 infra/terraform/service     SERVICE stack, one state per environment: task definitions, the ECS
-                            service, autoscaling, job schedules (applied on every release)
-infra/terraform/modules/    foundation  KMS CMK, log groups, SNS topic, ALB log bucket
-                            network     VPC, subnets, NAT, endpoints, flow logs, all security groups
-                            database    RDS, parameter group, secrets
-                            compute     ALB, ECS cluster, task/execution/scheduler IAM roles,
-                                        deploy-guard alarms, ECS event log
-                            edge        CloudFront, WAF, SPA bucket, certificates, DNS
-                            monitoring  metric filters, alarms, dashboard, Logs Insights queries
-                            backup      AWS Backup vaults + plans, dumps bucket, optional cross-region copies
-                            platform    composes the above (staging and production differ only in variables)
+                            service, autoscaling, job schedules, release parameters (every release)
+infra/terraform/<layer>/config/{common.yaml,staging.yml,prod.yml}   values, per layer and environment
+infra/terraform/modules/    the building blocks of the layers, plus env (config loader) and
+                            upstream (reads the outputs of lower layers, read-only)
 ops/docker/Dockerfile       two images per commit: api (the service) and tools (jobs)
 ```
 
-**Why two stacks.** A release should change the version that runs, nothing else. The service
-stack is small (task definitions, service, schedules), reads the platform's outputs through
-`terraform_remote_state`, and is applied with the image digests of one commit; it cannot touch
-the network or the database. The platform stack is applied only when its code changes. The
-release that runs is recorded in the service state and in SSM (`/conduit/<env>/release/*`), so
-"what is deployed" is always answerable, and a rollback is "apply the previous digests".
+**Why layers.** Each layer changes at its own pace and has its own blast radius: a change to the
+alarms plans and applies only `operations`, never the database. A layer reads what it needs from
+the layers below it through their state outputs (`modules/upstream`), and each layer owns its
+configuration, so a config change plans only that layer. Layers are applied by the
+*Infrastructure* workflow (`ops/scripts/runtime/infra.sh`); a release never touches them.
+
+**Why a separate service stack.** A release should change the version that runs, nothing else.
+The service stack is small (task definitions, service, schedules), reads the platform's outputs,
+and is applied with the image digests of one commit; it cannot touch the network or the
+database. The release that runs is recorded in the service state and in SSM
+(`/conduit/<env>/release/*`: current, previous, schema fingerprint), so "what is deployed" is
+always answerable, and a rollback is "apply the previous digests".
 
 **The images.** `api` is the compiled API with production dependencies and a Prisma client for
 Linux, running as a non-root user under `tini` (so SIGTERM reaches Node and connections drain).
@@ -87,9 +93,10 @@ Terraform variables. `tools` carries the PostgreSQL 16 client, the AWS CLI, the 
 release's migrations and the backup scripts (`ops/scripts/backup`), so a tools image always
 migrates to exactly its own release.
 
-Staging and production are the same code with different variables. Staging is smaller
-(2 AZs, 2 tasks of 0.5 vCPU / 1 GB, single-AZ `db.t4g.micro`, one NAT), has deletion protection
-off, ECS Exec on for debugging, and can be stopped overnight (`ops/scripts/runtime/stop.sh`).
+Staging and production are the same code with different `config/` values. Staging is smaller
+(2 AZs, 2 tasks of 0.5 vCPU / 1 GB on **Fargate Spot**, single-AZ `db.t4g.micro`, one NAT, no
+interface endpoints), has deletion protection off, ECS Exec on for debugging, and can be stopped
+overnight (`ops/scripts/runtime/stop.sh`). Both run ARM64 (Graviton) tasks.
 
 ## 4. Continuous delivery
 
@@ -97,10 +104,15 @@ off, ECS Exec on for debugging, and can be stopped overnight (`ops/scripts/runti
 
 | Stage | Trigger | What runs | Gate |
 |---|---|---|---|
-| **CI** | every pull request | lint, unit tests, production builds with bundle budgets; **the real release images**: tools image migrates a Postgres service container, api image started read-only through its entrypoint as the least-privilege role and exercised by the RealWorld Hurl API suite; migration guard; Terraform fmt/validate/tflint on all four roots; hadolint; shellcheck; actionlint; read-only plans of both stacks posted on the PR; performance-gate self-test | all green to merge |
-| **Build** | push to `main` | build and push the `api` and `tools` images once (tag = git sha, immutable, scanned on push; skipped if they exist); package the SPA; SBOM | images and artifacts exist |
-| **Staging** | after build | platform apply, migration task, rolling ECS deployment, smoke test, Hurl suite, Playwright e2e against the deployed URL, k6 load test with the regression gate | every step |
-| **Production** | after staging, **manual approval** (only when `ENABLE_PRODUCTION=true`) | RDS snapshot, migration task, rolling deployment, smoke test, frontend, post-deploy smoke; automatic rollback on failure | alarms during rollout |
+| **CI** | every branch push (and pull requests from forks) | lint, unit tests, production builds with bundle budgets; **the real release images**: tools image migrates a Postgres service container, api image started read-only through its entrypoint as the least-privilege role and exercised by the Hurl API flow; migration guard (PRs); OpenTofu fmt/validate/tflint on every root; hadolint; shellcheck; actionlint. Changed Terraform layers are planned read-only (`terraform.yml`) | all green |
+| **Publish** | same run, after CI | build and push the `api` and `tools` images once (ARM64, GitHub Actions layer cache; tags = commit sha and git tree hash, immutable, scanned on push; skipped if they exist); package the SPA; SBOM | images and artifacts exist |
+| **Staging** | same run, after publish | `deploy.sh staging <sha>`: migration task only if the schema changed, rolling ECS deployment, frontend, smoke test; then the Hurl core flow (blocking), the full spec suite and Playwright (report-only), k6 with the regression gate (when `PERF_ENABLED`) | deploy, smoke and core flow |
+| **Main** | merge to `main` | the branch build is found by git tree hash and given the main sha (same digests); nothing is rebuilt or deployed | artifacts exist |
+| **Version** | tag `vX.Y.Z` on a main commit | ECR tag `vX.Y.Z` on the same digests, GitHub Release | tag is on main |
+| **Production** | *Deploy* workflow, a tag, **manual approval** (only when `ENABLE_PRODUCTION=true`) | RDS snapshot, migration task if needed, rolling deployment, frontend, smoke test; automatic rollback on failure | reviewers, alarms during rollout |
+
+Pull requests from branches of this repository skip the test jobs: the push run already tested
+the same commit and its checks show on the pull request.
 
 ### Zero-downtime rollout
 
@@ -109,11 +121,13 @@ script):
 
 1. Resolve the commit's images to **digests** in ECR (tags are never deployed); read the running
    release from SSM Parameter Store (this is the rollback target).
-2. Apply the platform stack (a no-op unless infrastructure code changed).
+2. Check that the six platform layers are applied (it never applies them itself).
 3. Take a manual RDS snapshot (production).
-4. Apply the service stack with the **new tools image only** (the API keeps running the old
-   release), then run the migration as a one-off ECS task in the private subnets and check its
-   exit code (no database port open to CI, no bastion).
+4. **Migrate only if needed**: the schema fingerprint (git ids of the migrations folder and
+   `roles.sql`) is compared with the one recorded in SSM by the last migration; when it is the
+   same, the step is skipped. Otherwise apply the service stack with the **new tools image only**
+   (the API keeps running the old release), run the migration as a one-off ECS task in the
+   private subnets and check its exit code (no database port open to CI, no bastion).
 5. Apply the service stack with the new API image: a new task definition revision starts an
    **ECS rolling deployment** with a **100 % healthy floor and 200 % surge**, so capacity never
    drops. Each new task must pass its container health check and the ALB health check before an
@@ -121,11 +135,13 @@ script):
 6. **Automatic rollback inside the deployment**: the ECS deployment circuit breaker (tasks that
    cannot become healthy) and two CloudWatch alarms (5xx rate and p99 latency) attached as
    deployment alarms roll the service back by themselves.
-7. `wait-ecs-deployment.sh` waits for completion and fails if ECS rolled back; `smoke-test.sh`
-   then samples 40 responses and requires every one to carry the new release in
+7. `wait-ecs-deployment.sh` waits for completion and fails if ECS rolled back; the frontend of
+   the release is published; `smoke-test.sh` then samples 40 responses and requires every one to carry the new release in
    `x-app-version`, checks the SPA, API, security headers and that the ALB refuses direct access.
-8. If anything fails, `deploy.sh` re-applies the previous digests (exit code 1), so Terraform
-   state and reality agree again, and tells you loudly if even that fails (exit code 3).
+8. If anything fails, `deploy.sh` re-applies the previous digests and frontend (exit code 1),
+   so Terraform state and reality agree again, and tells you loudly if even that fails (exit
+   code 3). The same script with the previous release is the manual rollback (*Deploy* workflow,
+   "rollback" ticked).
 
 **Migrations are expand/contract.** Old and new code run side by side against one schema for
 the duration of a rollout, so a migration may add but not remove or rename. CI enforces this
@@ -154,7 +170,8 @@ Two independent mechanisms (`ops/tests/perf/`):
 `ops/tests/perf/selftest.sh` proves the gate works: against a mock API it passes three
 healthy runs, a fourth healthy run, then fails a run with 80 ms added to `/api/articles` (it
 names `list_articles`, `get_article`, `get_comments`, `list_by_tag`) and checks that the
-regressed run did not enter the baseline. It runs on every pull request.
+regressed run did not enter the baseline. It runs on pull requests when `PERF_ENABLED` is on;
+the staging load test is built and switched off for now, while the functional checks settle.
 Results are also published as `Conduit/Perf` metrics, so the dashboard shows load-test p95 per
 release over time.
 
@@ -166,7 +183,7 @@ when the bundle grows.
 **Logs: every tier, none only on hosts.** Containers write JSON lines to stdout; the `awslogs`
 driver ships them, so nothing is ever only on a machine (Fargate tasks have no host to log in to).
 
-| Source | Log group / location | Retention (prod) |
+| Source | Log group / location | Retention (prod; staging 30 d, ALB 60 d) |
 |---|---|---|
 | API (access, runtime, slow queries; JSON) | `/conduit/<env>/app` | 90 days |
 | ECS task, service and deployment events (why a task stopped) | `/aws/events/conduit/<env>/ecs` | 90 days |
@@ -199,7 +216,7 @@ One CloudWatch **dashboard per environment** (traffic, latency percentiles, slow
 API tasks, Node process, RDS, slow queries, CloudFront/WAF, backups, deploys, load-test history),
 and **17 alarms** routed through SNS: unhealthy targets, healthy tasks below minimum, CPU, memory,
 event-loop lag, slow queries, **anomaly detection on p95 latency**, RDS CPU / storage /
-memory / connections / read and write latency, **missing daily dump**, **missing weekly restore
+memory / connections / read and write latency, **missing daily dump**, **missing restore
 proof**, and the two deployment-guard alarms. Backup alarms treat *missing data as breaching*:
 if the job silently stops running, you hear about it.
 
@@ -210,17 +227,17 @@ so an outage of AWS monitoring itself is still noticed.
 
 | Layer | What | Frequency | Retention | Purpose |
 |---|---|---|---|---|
-| RDS automated backups + PITR | whole instance, transaction logs | continuous | 35 days | oops, bad migration: restore to any second |
-| AWS Backup | RDS snapshots in a KMS vault, copied to a vault in a second region when `enable_dr_copy` is on | daily + monthly | 35 days / 365 days; vault lock in production | independent of the RDS lifecycle; optional cross-region copy |
+| RDS automated backups + PITR | whole instance, transaction logs | continuous | 35 days (staging 1) | oops, bad migration: restore to any second |
+| AWS Backup | RDS snapshots in a KMS vault, copied to a vault in a second region when `enable_dr_copy` is on | daily + monthly | 35 / 365 days in production (staging 7 / 90); vault lock in production | independent of the RDS lifecycle; optional cross-region copy |
 | Logical dump | `pg_dump` (custom format) to a versioned SSE-KMS S3 bucket, replicated cross-region when `enable_dr_copy` is on | daily 01:30 UTC | lifecycle policy | portable across PostgreSQL versions; restorable anywhere |
-| **Restore proof** | latest dump restored into a scratch database, sanity-checked, dropped | weekly | n/a | a backup that is not restored is a hope |
+| **Restore proof** | latest dump restored into a scratch database, sanity-checked, dropped | twice a week (Sun, Wed) | n/a | a backup that is not restored is a hope |
 | Everything else | images, release artifacts and the SPA are rebuilt from git (images also kept in ECR); logs have their own retention | n/a | n/a | no other mutable storage exists |
 
 | Scenario | Automatic response | RPO | RTO |
 |---|---|---|---|
 | Task dies | ECS replaces it, ALB routes around it | 0 | about 1 min, no user impact |
 | AZ lost | two AZs keep serving; RDS fails over | 0 | 1 to 2 min for the database |
-| Bad release | circuit breaker / guard alarms roll the deployment back; or `rollback.yml` | 0 | minutes |
+| Bad release | circuit breaker / guard alarms roll the deployment back; or *Deploy* with "rollback" | 0 | minutes |
 | Bad migration / data deletion | none: a human decides | seconds (PITR) | restore time, about 30 min plus swap |
 | Region lost | none: a documented drill (needs `enable_dr_copy`) | up to 24 h with copies on (daily dump / AWS Backup copy); not covered with copies off | hours: push the images to the DR region, `deploy.sh` (first deployment), restore the replicated dump |
 
@@ -303,9 +320,14 @@ Pricing Calculator before committing.
 | Backups, S3, KMS, Secrets Manager, public IPv4 | about 30 to 50 USD | about 15 USD |
 | **Total** | **about 800 to 900 USD** | **about 150 to 170 USD** |
 
+**The live staging setup** (estimated from list prices, December 2026): about 4.1 USD a day on on-demand Fargate,
+about 3.4 USD a day with Fargate Spot (about 100 USD a month), about 2.7 USD a day while stopped
+with `stop.sh --stop-db` (NAT, ALB, WAF and CloudWatch keep running). ECR storage is bounded by
+the lifecycle policy (versions kept, newest 20 builds).
+
 Biggest levers: turn interface endpoints off (about 170 USD, trading some isolation for NAT
 traffic), use a single NAT, Compute Savings Plans on the steady task base, ARM64 (Graviton) tasks
-(`cpu_architecture`, about 20 % cheaper), Fargate Spot for staging (`use_fargate_spot`), stop or
+(`cpu_architecture`, about 20 % cheaper; in use), Fargate Spot for staging (`use_fargate_spot`; in use), stop or
 destroy staging when idle. Compared with the EC2 design this replaced, Fargate removes the
 always-on ops node and is about 20 % cheaper on the app tier when tasks are sized to the load;
 sized like-for-like with the old instances it would cost slightly more. The database, NAT,
@@ -316,7 +338,7 @@ load balancer and CloudWatch dominate either way.
 | Decision | Why | Alternative and when I would switch |
 |---|---|---|
 | **ECS on Fargate** rather than EC2 or Kubernetes | No servers or OS to patch, per-task IAM and security groups, releases are image builds (minutes, not image bakes), native rolling deployments with circuit breaker and alarm rollback; one small service does not justify a Kubernetes control plane | EKS with Argo CD (pull-based GitOps) once there are many services or a platform team |
-| **Two Terraform stacks** (platform + per-release service) | A release can only change task definitions and the service; fast applies; the deployed version is in state; rollback = previous digests | Terraform for infrastructure + `aws ecs update-service` (or ecspresso) for releases, when release speed matters more than having the version in state |
+| **Six platform layers + a per-release service stack** | Small blast radius per change, per-layer config and state; a release can only change task definitions and the service; fast applies; the deployed version is in state; rollback = previous digests | Terraform for infrastructure + `aws ecs update-service` (or ecspresso) for releases, when release speed matters more than having the version in state |
 | **Terraform + Dockerfile** rather than Chef/Puppet/Ansible | With Fargate there is no host to configure: the Dockerfile is the configuration of the runtime, Terraform of everything else, both versioned and reviewed | Ansible (or similar) comes back if EC2 hosts do |
 | **CloudWatch** for logs, metrics, dashboards | Zero extra infrastructure, native alarms and anomaly detection, IAM-integrated | Prometheus + Grafana + Loki when cost per GB or cross-cloud views dominate; the JSON log contract makes the move mechanical |
 | **CloudFront in front of everything** | One TLS/WAF/caching edge, SPA offload, origin lock-down | ALB-only is simpler but loses edge protection and static offload |
@@ -327,12 +349,20 @@ load balancer and CloudWatch dominate either way.
 
 ## 11. Next steps
 
-1. Run the pipeline end to end in a real account (see "Verification status" in the README) and commit
-   `.terraform.lock.hcl`.
-2. On an account that allows a second region: turn on `enable_dr_copy`, ECR cross-region replication, and rehearse the DR drill quarterly.
-3. RDS Proxy; a read replica behind a read-only connection string.
-4. Canary stage (ECS blue/green with a canary traffic shift) between staging and full production.
-5. GitOps-style promotion: a release file per environment (image digests) changed by pull
-   request, plus a scheduled drift-detection plan.
-6. Fix the legacy lint findings in the vendored backend and turn those rules back into errors.
-7. Pin Actions to commit SHAs; add IAM permission boundaries to the deploy roles.
+1. Deploy production (needs a domain), with required reviewers on the GitHub environment.
+2. Turn the k6 regression gate back on for staging; close the spec gaps of the vendored app so
+   the full Hurl and Playwright suites can block.
+3. Shorter rollouts: CodeDeploy / ECS blue-green, or a shorter deployment-alarm watch window
+   (today about 5 minutes of each deploy).
+4. RDS Proxy; a read replica (or Aurora) behind a read-only connection string.
+5. CDN: cache anonymous API reads (articles, tags) for a short TTL, Origin Shield, CloudFront VPC
+   origin (internal ALB), origin failover for the SPA.
+6. Split app and infrastructure repositories: the app repo publishes images and a release
+   manifest; the infra repo holds `versions/<env>.yml` and deploys on change (Argo CD-ready).
+7. At larger scale: EKS + Karpenter with Argo CD, Savings Plans / Reserved capacity on the base,
+   OpenTelemetry with Grafana or OpenSearch, Cloudflare as a single edge if bot or DDoS pressure
+   requires it.
+8. On an account that allows a second region: turn on `enable_dr_copy`, ECR cross-region
+   replication, and rehearse the DR drill quarterly.
+9. Pin Actions to commit SHAs; add IAM permission boundaries to the deploy roles; fix the legacy
+   lint findings in the vendored backend.

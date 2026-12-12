@@ -42,6 +42,8 @@ env:
 jobs:
   changes:
     name: Which layers changed?
+    # PR from a branch of this repo: the push run already tested this commit (its checks show on the PR)
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository || github.actor == 'dependabot[bot]'
     runs-on: ubuntu-latest
     outputs:
       matrix: ${{ steps.detect.outputs.matrix }}

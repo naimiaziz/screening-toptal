@@ -55,4 +55,5 @@ module "monitoring" {
   cloudfront_distribution_id = local.edge.distribution_id
   waf_web_acl_name           = local.edge.waf_web_acl_name
   rds_connections_alarm      = local.cfg.db_connections_alarm
+  rds_memory_alarm_mib       = local.cfg.db_memory_alarm_mib
 }
