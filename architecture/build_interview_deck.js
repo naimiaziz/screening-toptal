@@ -53,7 +53,7 @@ const id = (p) => `${p}-${++nObj}`;
 function box(s, x, y, w, h, title, sub, o = {}) {
   s.addShape(pres.shapes.ROUNDED_RECTANGLE, {
     x, y, w, h, rectRadius: 0.06, objectName: id("box"),
-    fill: { color: o.fill || HEX.white }, line: { color: o.stroke || HEX.ink, width: o.bw || 1.25 },
+    fill: { color: o.fill || HEX.white }, line: { color: o.stroke || HEX.ink, width: o.bw || 1.25, dashType: o.dash || "solid" },
   });
   const runs = [{ text: title, options: { bold: true, fontSize: o.ts || 13, color: o.tc || HEX.ink, breakLine: !!sub } }];
   if (sub) runs.push({ text: sub, options: { fontSize: o.ss || 11, color: o.sc || HEX.mute } });
@@ -101,21 +101,23 @@ pres.addSection({ title: "Opening" });
 
 // 2. The brief vs delivered
 {
-  const s = content("The brief, and what is running today", "Opening");
+  const s = content("The brief, item by item", "Opening");
+  const H = (t) => ({ text: t, options: { bold: true, color: HEX.white, fill: { color: HEX.dark } } });
   const rows = [
-    ["Scalable", "ECS Fargate (ARM64) behind an ALB, 2–3 tasks with CPU + request autoscaling"],
-    ["Secure", "CloudFront + WAF is the only entry; private API and DB; OIDC, no AWS keys in GitHub"],
-    ["Continuous delivery", "Branch push → tested staging deploy; tag → version; manual Deploy for any env"],
-    ["Reliable", "Migrations expand-only, automatic rollback, nightly backups with verified restores"],
-    ["Observable", "Dashboard, SLO alarms, SNS email, structured logs, runtime scripts"],
+    ["Tiered architecture", "Edge (CloudFront, WAF, S3) → app (ALB, ECS Fargate, private subnets) → data (RDS, isolated subnets)", "3 subnet tiers × 2 AZs, live on staging"],
+    ["Provisioned as code", "OpenTofu: bootstrap + 6 layers + per-release service stack; one Dockerfile for api + tools", "CI plans every infra change"],
+    ["Automated deploy + tests", "Push → test, build once, deploy, test staging; tag → version; one deploy.sh with rollback", "v1.1.0 green end to end, 11 Dec"],
+    ["Bonus: perf regressions", "k6 + rolling-median p95 gate with a self-test; Angular bundle budgets", "built; gate switched off for now"],
+    ["Backups at least daily", "Nightly pg_dump to S3, AWS Backup daily + monthly, RDS PITR, weekly restore proof", "restore verified: 235 users, 98 articles"],
+    ["Logs for all tiers", "Edge, app, jobs, DB and network in CloudWatch Logs; ALB logs in S3; logs.sh + saved queries", "nothing lives only on a host"],
+    ["Major cloud", "AWS, eu-north-1; CloudFront, WAF and ACM global", "live on CloudFront"],
+    ["Historical metrics", "Per-route latency from logs, ECS, RDS + Performance Insights, CloudFront, WAF", "19-widget dashboard, 17 alarms"],
   ];
-  rows.forEach(([k, v], i) => {
-    const y = 1.55 + i * 0.98;
-    num(s, i + 1, 0.6, y + 0.1, { fill: i === 0 ? HEX.red : HEX.slate });
-    s.addText(k, { x: 1.3, y, w: 2.6, h: 0.7, fontSize: 18, bold: true, color: HEX.ink, valign: "middle", margin: 0, isTextBox: true, objectName: id("k") });
-    s.addText(v, { x: 4.0, y, w: 8.7, h: 0.7, fontSize: 15, color: HEX.ink, valign: "middle", margin: 0, isTextBox: true, objectName: id("v") });
-  });
-  s.addNotes("Map each requirement to what is actually deployed. Everything on this slide is live on staging in eu-north-1; production exists as configuration and is reached only through the manual Deploy workflow.");
+  s.addTable([
+    [H("Requirement"), H("How it is met"), H("Evidence")],
+    ...rows.map((r, i) => r.map((c, k) => ({ text: c, options: { fill: { color: i % 2 ? HEX.white : HEX.pale }, color: k === 2 ? HEX.slate : HEX.ink, bold: k === 0 } }))),
+  ], { x: 0.6, y: 1.35, w: 12.1, colW: [2.55, 6.45, 3.1], fontSize: 13, rowH: [0.4, ...Array(8).fill(0.6)], valign: "middle", border: { type: "solid", pt: 0.5, color: HEX.line }, margin: 0.07, objectName: id("brief") });
+  s.addNotes("This is the brief in its own words, each item mapped to what is built and to evidence I can show live. The bonus item is honest: the performance gate is built and has a self-test, but it is switched off on staging while the functional checks settle. Deliverables live in the repo: diagrams and this deck in architecture/, configuration in infra/terraform and ops/docker, runtime scripts in ops/scripts/runtime, backup scripts in ops/scripts/backup, CI/CD in .github/workflows and ops/scripts/ci and deploy.");
 }
 
 // 3. Key numbers
@@ -337,6 +339,44 @@ pres.addSection({ title: "Delivery" });
 }
 
 // ======================================================================
+// Tests + perf gate
+{
+  const s = content("Tests at every stage, and a gate for slowdowns", "Delivery");
+  const stages = [
+    ["Push / PR", ["unit tests, lint, audit", "bundle budgets", "IaC + shell + workflow lint", "migrations expand-only"]],
+    ["Release images", ["Hurl core flow on the real images (blocking)", "API runs as least-privilege role", "full spec suite (report)"]],
+    ["Deploy", ["smoke test SPA + API", "ECS circuit breaker", "5xx and p99 alarms", "→ automatic rollback"]],
+    ["Staging", ["Hurl core flow (blocking)", "Playwright e2e (report)", "k6 load + perf gate"]],
+    ["Production", ["same smoke test", "synthetic probe every 15 min"]],
+  ];
+  stages.forEach(([t, items], i) => {
+    const x = 0.6 + i * 2.45, w = 2.2;
+    s.addShape(pres.shapes.RECTANGLE, { x, y: 1.4, w, h: 2.45, fill: { color: i === 2 ? HEX.dark : HEX.pale }, line: { color: i === 2 ? HEX.dark : HEX.pale }, objectName: id("st") });
+    s.addText(t, { x: x + 0.15, y: 1.5, w: w - 0.3, h: 0.45, fontSize: 16, bold: true, color: i === 2 ? HEX.white : HEX.ink, valign: "middle", margin: 0, isTextBox: true, objectName: id("stt") });
+    s.addText(items.map((x2, k) => ({ text: x2, options: { bullet: true, breakLine: k < items.length - 1 } })),
+      { x: x + 0.15, y: 2.0, w: w - 0.25, h: 2.05, fontSize: 12, color: i === 2 ? HEX.white : HEX.ink, valign: "top", paraSpaceAfter: 4, margin: 0, isTextBox: true, objectName: id("stb") });
+    if (i < 4) line(s, x + w + 0.02, 2.78, x + 2.43, 2.78, { color: HEX.mute });
+  });
+
+  s.addText("Performance-regression gate (k6)", { x: 0.6, y: 4.2, w: 6, h: 0.45, fontSize: 18, bold: true, color: HEX.red, valign: "middle", margin: 0, isTextBox: true, objectName: id("pg") });
+  const rule = [
+    ["Baseline", "median p95 per endpoint of the last runs, stored in S3"],
+    ["Fail when", "p95 > baseline +20 % and more than +25 ms, or errors +0.5 pt"],
+    ["Clean history", "a regressed run is never added to the baseline"],
+  ];
+  rule.forEach(([k, v], i) => {
+    s.addText([{ text: k + "  ", options: { bold: true } }, { text: v, options: { color: HEX.mute } }],
+      { x: 0.6, y: 4.75 + i * 0.5, w: 6.6, h: 0.45, fontSize: 14, color: HEX.ink, valign: "middle", margin: 0, isTextBox: true, objectName: id("pr") });
+  });
+  s.addShape(pres.shapes.ROUNDED_RECTANGLE, { x: 7.6, y: 4.3, w: 5.1, h: 1.6, rectRadius: 0.06, fill: { color: HEX.white }, line: { color: HEX.red, width: 1.5 }, objectName: id("selft") });
+  s.addText([
+    { text: "Self-test proves the gate works", options: { bold: true, fontSize: 15, breakLine: true } },
+    { text: "3 healthy runs build a baseline → a 4th passes → /api/articles made +80 ms slower must fail and be named → it stays out of the baseline", options: { fontSize: 12, color: HEX.mute, breakLine: true } },
+    { text: "Status: built; switched off on staging (PERF_ENABLED)", options: { fontSize: 12, bold: true, color: HEX.red } },
+  ], { x: 7.8, y: 4.4, w: 4.75, h: 1.4, color: HEX.ink, valign: "top", paraSpaceAfter: 6, margin: 0, isTextBox: true, objectName: id("selftt") });
+  s.addNotes("Tests run where they are cheapest first: unit and lint on every push, then the API contract tests against the exact images that will ship, running as the least-privilege database role. The deploy has its own smoke test and ECS guards that roll back on their own. On staging the core API flow blocks; the full RealWorld spec and Playwright run report-only because the vendored app predates parts of the spec. The performance gate compares against a rolling median rather than a fixed number, so it follows legitimate change but catches a step regression; the self-test injects an 80 ms slowdown and the gate must catch it. It is built and switched off on staging for now while functional checks settle.");
+}
+
 pres.addSection({ title: "Safety" });
 {
   const s = content("Database changes are the risky part, so they get three nets", "Safety");
@@ -369,7 +409,7 @@ pres.addSection({ title: "Safety" });
     ["Alarms → email", "5xx rate, p99 latency, DB connections + memory, missed backups"],
     ["Dashboard", "one CloudWatch dashboard per environment, saved Logs Insights queries"],
     ["Runtime scripts", "status · logs · scale · run-job · rollback · stop / start"],
-    ["Cost control", "staging ≈ $4–4.5 / day; stop.sh --stop-db overnight"],
+    ["Cost control", "staging ≈ $3.4 / day on Fargate Spot; stop.sh --stop-db overnight"],
   ];
   [[sec, "Security", 0.6, HEX.slate], [ops, "Operations", 6.85, HEX.red]].forEach(([list, head, x, c]) => {
     s.addText(head, { x, y: 1.45, w: 5.85, h: 0.55, fontSize: 22, bold: true, color: c, valign: "middle", margin: 0, isTextBox: true, objectName: id("h") });
@@ -381,6 +421,46 @@ pres.addSection({ title: "Safety" });
     });
   });
   s.addNotes("Security: no long-lived credentials anywhere; each job assumes only the role it needs. The edge does the heavy lifting: WAF, rate limits on auth endpoints, strict CSP. Operations: alarms go to an SNS email topic; runtime scripts cover day-two tasks; staging is stopped overnight to stay inside the budget.");
+}
+
+// Logs + metrics
+{
+  const s = content("Logs for every tier, metrics to find the bottleneck", "Safety");
+  s.addText("Where the logs go", { x: 0.6, y: 1.4, w: 5.9, h: 0.45, fontSize: 18, bold: true, color: HEX.slate, valign: "middle", margin: 0, isTextBox: true, objectName: id("lh") });
+  const tiers = [
+    ["Edge", "CloudFront access logs, WAF decisions"],
+    ["Load balancer", "ALB access logs → S3 (60 days)"],
+    ["App", "API JSON logs with request id, ECS service events"],
+    ["Jobs", "migrations, backups, restore proofs"],
+    ["Data", "PostgreSQL + upgrade logs, Performance Insights"],
+    ["Network", "VPC flow logs"],
+  ];
+  tiers.forEach(([k, v], i) => {
+    const y = 1.95 + i * 0.6;
+    s.addShape(pres.shapes.RECTANGLE, { x: 0.6, y, w: 1.75, h: 0.5, fill: { color: HEX.pale }, line: { color: HEX.pale }, objectName: id("tier") });
+    s.addText(k, { x: 0.7, y, w: 1.6, h: 0.5, fontSize: 13, bold: true, color: HEX.ink, valign: "middle", margin: 0, isTextBox: true, objectName: id("tierk") });
+    s.addText(v, { x: 2.5, y, w: 4.0, h: 0.5, fontSize: 13, color: HEX.ink, valign: "middle", margin: 0, isTextBox: true, objectName: id("tierv") });
+  });
+  s.addText([
+    { text: "CloudWatch Logs, 30 days · ", options: { bold: true } },
+    { text: "logs.sh tails any of them; 7 saved queries: slow routes, errors, trace a request, slow queries, auth failures, ops jobs, WAF blocks", options: { color: HEX.mute } },
+  ], { x: 0.6, y: 5.65, w: 5.9, h: 0.85, fontSize: 12, color: HEX.ink, valign: "top", margin: 0, isTextBox: true, objectName: id("lq") });
+
+  s.addText("Finding a bottleneck", { x: 7.0, y: 1.4, w: 5.7, h: 0.45, fontSize: 18, bold: true, color: HEX.red, valign: "middle", margin: 0, isTextBox: true, objectName: id("mh") });
+  const chain = [
+    ["CloudFront", "requests, 4xx / 5xx rate"],
+    ["ALB", "target response time, 5xx"],
+    ["API", "p50 / p95 / p99 per route, from the logs"],
+    ["ECS tasks", "CPU, memory, Node.js event loop"],
+    ["RDS", "DB load, slow queries, Performance Insights"],
+  ];
+  chain.forEach(([k, v], i) => {
+    const y = 1.95 + i * 0.85;
+    box(s, 7.0, y, 5.7, 0.62, k, v, { stroke: i === 2 ? HEX.red : HEX.slate, ts: 13, ss: 11 });
+    if (i < 4) line(s, 9.85, y + 0.62, 9.85, y + 0.85, { color: HEX.mute });
+  });
+  label(s, "One dashboard per environment (19 widgets, deploy markers) · 17 alarms → email", 7.0, 6.25, 5.7, { fs: 11, italic: true });
+  s.addNotes("Fargate has no hosts to log into, so everything goes to CloudWatch Logs by design: edge, load balancer, application, one-off jobs, database and network. Logs keep 30 days; ALB logs go to S3 for 60. The saved Logs Insights queries are the starting points for an incident. For a slow page, follow the request down: CloudFront, then the ALB target time, then the per-route latency metric built from the API's own logs, which names the slow endpoint, then task CPU and memory, then the database through Performance Insights. Deployments are marked on the dashboard so a regression lines up with a release.");
 }
 
 // ======================================================================
@@ -410,7 +490,7 @@ pres.addSection({ title: "Lessons" });
     ["Close the spec gaps", "vendored app predates the RealWorld spec: Playwright 90/124 pass"],
     ["Faster, safer rollouts", "CodeDeploy blue/green or a shorter alarm watch window"],
     ["Service Connect when it pays", "only once there is service-to-service traffic"],
-    ["Cost guard-rails", "ECR lifecycle policy, AWS Budgets alert, scheduled stop/start"],
+    ["Cost guard-rails", "AWS Budgets alert, scheduled stop/start (ECR lifecycle: done)"],
   ];
   items.forEach(([t, d], i) => {
     const col = i % 3, row = Math.floor(i / 3);
@@ -421,6 +501,82 @@ pres.addSection({ title: "Lessons" });
       { x: x + 0.3, y: y + 0.95, w: 3.25, h: 1.25, color: HEX.ink, valign: "top", paraSpaceAfter: 4, margin: 0, isTextBox: true, objectName: id("nxt") });
   });
   s.addNotes("Prioritised. Production first, sized for the budget and gated by a reviewer. Then the performance gate. The spec suites run report-only today because the vendored app predates parts of the spec; closing those gaps is application work. Blue/green would remove the ECS watch window from the deploy time.");
+}
+
+
+// ======================================================================
+pres.addSection({ title: "Evolution" });
+{
+  const s = content("If traffic grows: how the platform evolves", "Evolution");
+  const H = (t) => ({ text: t, options: { bold: true, color: HEX.white, fill: { color: HEX.dark } } });
+  const rows = [
+    ["Compute", "ECS Fargate, 2 tasks (Spot in staging)", "EKS + Karpenter on Graviton nodes, HPA per service", "many services, steady high load, K8s ecosystem needed"],
+    ["Commitment", "on-demand + Spot", "1-yr / 3-yr Savings Plans or RIs on the baseline, Spot for bursts", "usage predictable for a year; Compute SPs cover Fargate too"],
+    ["Delivery", "GitHub Actions pushes each deploy", "GitOps: Argo CD syncs a manifests repo; Argo Rollouts canary", "on EKS, several teams or clusters, drift must be visible"],
+    ["Observability", "CloudWatch alarms, dashboard, logs", "OpenTelemetry → Prometheus + Grafana, Loki or OpenSearch/Kibana, traces", "several services; tracing and SLOs needed"],
+    ["Edge security", "AWS WAF managed rules + rate limits", "Cloudflare as the single edge: WAF, bot management, DDoS, CDN", "bot or DDoS pressure; origin locked by Tunnel / mTLS"],
+    ["Database", "one RDS instance (Multi-AZ in prod)", "Aurora PostgreSQL + read replicas, RDS Proxy for pooling", "read-heavy traffic, connection count grows with tasks"],
+  ];
+  s.addTable([
+    [H("Area"), H("Today"), H("At scale"), H("Worth it when")],
+    ...rows.map((r, i) => r.map((c, k) => ({ text: c, options: { fill: { color: i % 2 ? HEX.white : HEX.pale }, color: HEX.ink, bold: k === 0 } }))),
+  ], { x: 0.6, y: 1.4, w: 12.1, colW: [1.75, 2.85, 4.1, 3.4], fontSize: 13, rowH: [0.42, 0.78, 0.78, 0.78, 0.78, 0.78, 0.78], valign: "middle", border: { type: "solid", pt: 0.5, color: HEX.line }, margin: 0.07, objectName: id("evo") });
+  s.addNotes("The current design is sized for one service and a small budget, and each piece has a clear upgrade path once traffic justifies it. EKS adds a control-plane fee (about $73 a month per cluster) and operational work, so it pays off with many services or sustained load; Karpenter keeps nodes right-sized. Commitments: 1- or 3-year Savings Plans or Reserved Instances on the steady baseline, Spot for the bursts - and Compute Savings Plans also apply to Fargate, so we can save without changing platform. GitOps with Argo CD makes the cluster state a reviewed Git repo, and Argo Rollouts gives canaries. Observability moves to OpenTelemetry with Grafana dashboards, or OpenSearch with Kibana for logs. Cloudflare would replace both WAF and CDN - I would not stack two CDNs - and the origin would only accept Cloudflare through a Tunnel or authenticated origin pulls. Aurora with read replicas and RDS Proxy handle read load and connection counts.");
+}
+
+{
+  const s = content("Next step: split the app and infrastructure repositories", "Evolution");
+  const repo = (x, title, sub, items, stroke) => {
+    s.addShape(pres.shapes.ROUNDED_RECTANGLE, { x, y: 2.35, w: 4.2, h: 2.75, rectRadius: 0.06, fill: { color: HEX.pale }, line: { color: stroke, width: 1.5 }, objectName: id("repo") });
+    s.addText([{ text: title, options: { bold: true, fontSize: 17, breakLine: true } }, { text: sub, options: { fontSize: 11, color: HEX.mute } }],
+      { x: x + 0.25, y: 2.45, w: 3.7, h: 0.75, color: HEX.ink, valign: "middle", margin: 0, isTextBox: true, objectName: id("rt") });
+    s.addText(items.map((t, k) => ({ text: t, options: { bullet: true, breakLine: k < items.length - 1 } })),
+      { x: x + 0.25, y: 3.3, w: 3.75, h: 2.2, fontSize: 13, color: HEX.ink, valign: "top", paraSpaceAfter: 5, margin: 0, isTextBox: true, objectName: id("rb") });
+  };
+  repo(0.6, "app repo", "apps/ · ops/docker · ops/db · specs/", ["tests on every push", "builds api + tools images (tag = sha)", "writes a release manifest: digests, schema fingerprint, frontend path", "proposes the release to staging"], HEX.slate);
+  repo(8.5, "infra repo", "infra/terraform · ops/scripts · deploy workflows", ["versions/staging.yml, versions/production.yml = what runs where", "a change there → deploy.sh <env> <sha>", "terraform changes → plan / apply layers", "OIDC roles: plan · staging · production"], HEX.red);
+  box(s, 5.25, 2.65, 2.8, 0.85, "ECR + release manifest", "images by digest", { stroke: HEX.slate, ts: 13, ss: 11 });
+  box(s, 5.25, 4.25, 2.8, 0.85, "PR: bump versions/staging.yml", "repository_dispatch", { stroke: HEX.red, ts: 13, ss: 11 });
+  line(s, 4.8, 3.07, 5.25, 3.07); line(s, 8.05, 3.07, 8.5, 3.07);
+  line(s, 4.8, 4.67, 5.25, 4.67); line(s, 8.05, 4.67, 8.5, 4.67);
+  label(s, "reads", 8.0, 2.75, 0.5, { align: "center", fs: 10 });
+  s.addNotes("Today app and infrastructure share one repo, and the deploy uses that: the migration-skip fingerprint is read from the app's git tree at the release commit. Splitting is the natural next step once more than one team or service is involved. The app repo builds and publishes images plus a small release manifest - digests, schema fingerprint, frontend path. The infra repo owns versions files per environment; a change there deploys that release with the same deploy.sh. That versions file is exactly what Argo CD would watch later. The price is two pipelines and ordered PRs for changes that touch both sides, so I kept one repo for this task, where the brief asks for a single repository.");
+}
+
+{
+  const s = content("The CDN can carry more of the load", "Evolution");
+  box(s, 0.6, 3.05, 1.3, 0.9, "Users", "browser");
+  s.addShape(pres.shapes.ROUNDED_RECTANGLE, { x: 2.35, y: 1.75, w: 1.85, h: 3.5, rectRadius: 0.06, fill: { color: HEX.pale }, line: { color: HEX.slate, width: 1.5 }, objectName: id("cf") });
+  s.addText([{ text: "CloudFront", options: { bold: true, fontSize: 14, breakLine: true } }, { text: "WAF · HTTP/3 · cache", options: { fontSize: 11, color: HEX.mute } }],
+    { x: 2.4, y: 1.95, w: 1.75, h: 0.8, align: "center", valign: "middle", color: HEX.ink, margin: 0, isTextBox: true, objectName: id("cft") });
+  s.addShape(pres.shapes.ROUNDED_RECTANGLE, { x: 2.55, y: 3.95, w: 1.45, h: 0.55, rectRadius: 0.06, fill: { color: HEX.red }, line: { color: HEX.red }, objectName: id("os") });
+  s.addText("Origin Shield", { x: 2.55, y: 3.95, w: 1.45, h: 0.55, align: "center", valign: "middle", fontSize: 12, bold: true, color: HEX.white, margin: 0, isTextBox: true, objectName: id("ost") });
+  line(s, 1.9, 3.5, 2.35, 3.5);
+  box(s, 4.85, 1.6, 1.75, 0.75, "S3 SPA", "primary region");
+  box(s, 4.85, 2.65, 1.75, 0.75, "S3 replica", "failover region", { dash: "dash", stroke: HEX.mute });
+  box(s, 4.85, 3.85, 1.75, 0.75, "Internal ALB", "VPC origin", { stroke: HEX.red });
+  box(s, 4.85, 5.1, 1.75, 0.75, "ECS API", "private subnets");
+  line(s, 4.2, 1.98, 4.85, 1.98);
+  line(s, 4.2, 3.02, 4.85, 3.02, { dash: "dash", color: HEX.mute });
+  line(s, 4.2, 4.22, 4.85, 4.22, { color: HEX.red });
+  line(s, 5.72, 4.6, 5.72, 5.1);
+  label(s, "origin group: switch on 5xx", 4.85, 2.35, 2.2, { italic: true });
+
+  const items = [
+    ["Cache anonymous API reads", "GET /api/articles and /api/tags, 30–60 s TTL; Authorization in the cache key, so signed-in users still reach the API"],
+    ["Origin Shield", "one regional cache layer in front of the origins: fewer requests reach S3 and the ALB"],
+    ["VPC origin", "the ALB becomes internal; no public load balancer left (replaces prefix list + secret header)"],
+    ["Origin failover", "SPA bucket replicated to a second region; the origin group switches on errors"],
+    ["Safer CDN changes", "continuous deployment sends a share of traffic to a staging distribution; real-time logs feed monitoring"],
+  ];
+  items.forEach(([k, v], i) => {
+    const y = 1.45 + i * 0.97;
+    s.addShape(pres.shapes.OVAL, { x: 7.1, y: y + 0.06, w: 0.3, h: 0.3, fill: { color: i === 0 ? HEX.red : HEX.slate }, line: { color: i === 0 ? HEX.red : HEX.slate }, objectName: id("cdot") });
+    s.addText([{ text: k, options: { bold: true, fontSize: 15, breakLine: true } }, { text: v, options: { fontSize: 12, color: HEX.mute } }],
+      { x: 7.6, y, w: 5.1, h: 0.92, color: HEX.ink, valign: "top", margin: 0, isTextBox: true, objectName: id("ci") });
+  });
+  label(s, "Already on: HTTP/3, Brotli/gzip, long-lived cache for hashed assets, security headers policy, WAF, secret origin header", 0.6, 6.35, 12.1, { fs: 11, italic: true });
+  s.addNotes("The CDN today serves the SPA with long-lived caching and passes the API through uncached. The biggest win is caching anonymous reads - the article list and tags are the same for every visitor - with a short TTL; including Authorization in the cache key keeps signed-in traffic correct. Origin Shield collapses requests from all edge locations into one regional cache. VPC origins let CloudFront reach an internal ALB, so the load balancer has no public address at all. An origin group with a replicated bucket keeps the SPA up if a region has trouble. CloudFront continuous deployment lets us canary CDN config changes. If we moved to Cloudflare, these same ideas map to its cache rules, Tiered Cache and Tunnel.");
 }
 
 // 16. Demo + close

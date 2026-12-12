@@ -118,7 +118,7 @@ class Svg:
 def architecture() -> None:
     s = Svg(1700, 1010, "Conduit on AWS - runtime architecture")
     s.text(40, 44, "Conduit on AWS: scalable, secure, continuously delivered", 26, 800)
-    s.text(40, 68, "Three tiers (edge / application / data) in one VPC across 3 Availability Zones. Everything is code: Terraform + one Dockerfile.", 13.5, 400, MUTED)
+    s.text(40, 68, "Production shape: three tiers in one VPC across 3 AZs. Staging (live): 2 AZs, one NAT, single-AZ db.t4g.micro, Fargate Spot. Everything is code: OpenTofu + one Dockerfile.", 13.5, 400, MUTED)
 
     # --- users / dns
     s.box(40, 170, 150, 64, "Browser", ["HTTPS only"], "net")
@@ -146,11 +146,11 @@ def architecture() -> None:
     # app tier
     s.group(610, 310, 660, 330, "TIER 2 - APPLICATION  (private subnets, no public IPs, no SSH)", "app", label_right=True)
     s.box(630, 340, 620, 160, "", [], "app", r=12)
-    s.text(645, 362, "ECS Fargate service: image by digest, 2 to 12 tasks, scales on CPU + requests/target", 12, 700, "#E65100")
+    s.text(645, 362, "ECS Fargate service (ARM64): image by digest, 3 to 12 tasks, scales on CPU + requests/target", 12, 700, "#E65100")
     for i, az in enumerate(["a", "b", "c"]):
         x = 648 + i * 198
         s.box(x, 378, 182, 112, f"API task - AZ {az}", ["Node 22 + Express API", "non-root, read-only rootfs", "JSON logs -> CloudWatch", "secrets injected by ECS"], "app", title_size=13, sub_size=11)
-    s.box(630, 520, 250, 100, "tools tasks (Fargate)", ["one-off migrate; daily pg_dump", "+ weekly restore test via", "EventBridge Scheduler"], "app", title_size=13, sub_size=11)
+    s.box(630, 520, 250, 100, "tools tasks (Fargate)", ["one-off migrate; daily pg_dump", "+ restore proof 2x/week via", "EventBridge Scheduler"], "app", title_size=13, sub_size=11)
     s.box(1000, 520, 250, 100, "Rolling deployment", ["ECS rolling, 100% healthy floor,", "circuit breaker + auto-rollback", "on 5xx / p99 alarms"], "obs", title_size=13, sub_size=11)
     s.arrow([(757, 272), (757, 340)], "HTTP :3000", lx=805, ly=304, color="#E65100", marker="arrO")
 
@@ -176,7 +176,7 @@ def architecture() -> None:
     s.group(1330, 590, 340, 360, "Backups and disaster recovery", "dr", dash=False)
     s.box(1350, 626, 300, 72, "RDS automated backups + PITR", ["35 days, restore to any second"], "data", title_size=13, sub_size=11)
     s.box(1350, 710, 300, 72, "AWS Backup vault", ["daily 35 d + monthly 365 d, vault lock"], "data", title_size=13, sub_size=11)
-    s.box(1350, 794, 300, 72, "S3 logical dumps (pg_dump)", ["daily Fargate task, SSE-KMS,", "versioned; weekly restore test"], "data", title_size=13, sub_size=11)
+    s.box(1350, 794, 300, 72, "S3 logical dumps (pg_dump)", ["daily Fargate task, SSE-KMS,", "versioned; restore proof 2x/week"], "data", title_size=13, sub_size=11)
     s.box(1350, 878, 300, 56, "DR region (optional): vault copy + S3 replica", [], "dr", title_size=12.5)
     s.arrow([(1240, 742), (1350, 662)], None, color="#1565C0", marker="arrB")
     s.arrow([(1240, 770), (1350, 746)], None, color="#1565C0", marker="arrB")
@@ -200,40 +200,44 @@ def architecture() -> None:
 # 2. Delivery pipeline
 # ======================================================================================
 def pipeline() -> None:
-    s = Svg(1700, 700, "Conduit delivery pipeline")
+    s = Svg(1960, 700, "Conduit delivery pipeline")
     s.text(40, 44, "Delivery pipeline: build once, promote the same artifact", 26, 800)
-    s.text(40, 68, "A merge to main is the only trigger for production. Every stage assumes its own narrowly scoped AWS role through GitHub OIDC.", 13.5, 400, MUTED)
+    s.text(40, 68, "A branch push is tested and deployed to staging; main reuses that build; a tag makes it a version; production is a manual Deploy of a tag. Every job assumes its own OIDC role.", 13.5, 400, MUTED)
 
     cols = [
-        ("PULL REQUEST", 40, "ci", [
-            ("Lint, unit tests", "Jest (API), Vitest (SPA)"),
+        ("BRANCH PUSH / PR", 40, "ci", [
+            ("Lint, unit tests, audit", "Jest (API), Vitest (SPA)"),
             ("Build + bundle budget", "nx build, ng build prod"),
-            ("API contract tests", "API image + Postgres + Hurl"),
-            ("Migration guard", "expand-only SQL check"),
+            ("API contract tests", "release images + Postgres + Hurl,", "API as the least-privilege role"),
+            ("Migration guard", "expand-only SQL check (PR)"),
             ("IaC checks", "tofu fmt/validate, tflint,", "hadolint, shellcheck, actionlint"),
-            ("Terraform plan", "read-only role, posted as PR comment"),
-            ("Gate self-test", "k6 must detect an injected slowdown"),
+            ("Terraform plan", "changed layers only, read-only role"),
         ]),
-        ("BUILD  (main)", 330, "app", [
-            ("Build images", "api + tools (Dockerfile targets),", "push to ECR, immutable tags"),
+        ("PUBLISH  (same run)", 330, "app", [
+            ("Build images once", "api + tools, ARM64, GHA layer cache,", "ECR tags sha + tree hash (immutable)"),
             ("Package SPA", "frontend to S3 releases/<sha>/"),
-            ("SBOM", "CycloneDX, kept 90 days"),
-            ("Skip if built", "existing tags are reused;", "deploys reference the digest"),
+            ("SBOM", "CycloneDX per release"),
+            ("Skip if built", "same sha already in ECR: reused"),
         ]),
-        ("STAGING", 620, "data", [
-            ("Migrate DB", "one-off Fargate task (tools image)"),
-            ("Rolling deploy", "service stack apply -> ECS rolling"),
-            ("Smoke test", "every sampled response is the new sha"),
-            ("Hurl API suite", "RealWorld contract"),
-            ("Playwright e2e", "real browser against the real URL"),
-            ("k6 + regression gate", "p95 vs rolling median of past runs"),
+        ("STAGING  (same run)", 620, "data", [
+            ("deploy.sh staging <sha>", "images resolved to digests"),
+            ("Migrate only if needed", "schema fingerprint changed ->", "one-off Fargate task (tools image)"),
+            ("Rolling deploy on Spot", "service stack -> ECS, guard alarms"),
+            ("Frontend + smoke test", "every sampled response is the new sha"),
+            ("Hurl core flow", "blocking; full spec suite report-only"),
+            ("Playwright e2e", "report-only; k6 gate switched off"),
         ]),
-        ("PRODUCTION", 910, "sec", [
-            ("Manual approval", "GitHub environment reviewers"),
+        ("MAIN + TAG", 910, "ci", [
+            ("Merge to main", "build found by git tree hash,", "re-tagged: nothing rebuilt or deployed"),
+            ("Tag vX.Y.Z", "ECR tag vX.Y.Z on the same digest,", "GitHub Release with notes"),
+            ("Versions are kept", "ECR lifecycle never expires v*"),
+        ]),
+        ("PRODUCTION  (manual Deploy)", 1200, "sec", [
+            ("Pick a tag + environment", "branches are refused"),
+            ("Environment reviewers", "GitHub production environment"),
             ("RDS snapshot", "restore point before any change"),
-            ("Migrate DB", "backward compatible changes only"),
+            ("Migrate if needed", "backward compatible changes only"),
             ("Rolling deploy", "ECS 100% min / 200% max healthy"),
-            ("Guard alarms", "5xx or p99 spike -> automatic rollback"),
             ("Smoke + frontend", "S3 sync, CloudFront invalidation"),
         ]),
     ]
@@ -248,28 +252,28 @@ def pipeline() -> None:
             for i, sub in enumerate(subs):
                 s.text(x + 16, y + 30 + i * 15, sub, 11.5, 400, MUTED)
             y += 50 + 15 * (len(subs) - 1)
-    for x1, x2 in [(300, 330), (590, 620), (880, 910)]:
+    for x1, x2 in [(300, 330), (590, 620), (880, 910), (1170, 1200)]:
         s.arrow([(x1, 335), (x2, 335)], None, width=2.6)
 
     # right: feedback + operations
-    s.group(1200, 100, 460, 470, "AFTER THE DEPLOY", "obs", dash=False)
+    s.group(1490, 100, 430, 470, "AFTER THE DEPLOY", "obs", dash=False)
     items = [
-        ("Auto-rollback", "re-apply the previous image digests (SSM),", "smoke test it, publish a Rollbacks metric"),
-        ("Observability", "deploy and rollback counts on the dashboard", "next to latency and error graphs"),
-        ("Synthetic probe", "GitHub cron hits the public URL every 15 min,", "independent of AWS and CloudWatch"),
-        ("One-click rollback", "workflow_dispatch: backend + frontend", "to the previous (or any) release"),
-        ("Backups proven", "weekly automated restore into a scratch DB;", "alarm if the proof ever stops"),
+        ("Auto-rollback", "deploy.sh re-applies the previous digests", "and frontend (SSM current / previous)"),
+        ("Rollback in one tick", "Deploy workflow, \"rollback\" ticked:", "API + SPA, no migration (expand-only)"),
+        ("Observability", "deploy markers on the dashboard", "next to latency and error graphs"),
+        ("Synthetic probe", "GitHub cron hits the production URL", "every 15 min, independent of AWS"),
+        ("Backups proven", "restore proof twice a week;", "alarm if the proof ever stops"),
     ]
     y = 140
     for head, a, b in items:
-        s.text(1220, y + 14, head, 13, 700)
-        s.text(1220, y + 32, a, 11.5, 400, MUTED)
-        s.text(1220, y + 47, b, 11.5, 400, MUTED)
+        s.text(1510, y + 14, head, 13, 700)
+        s.text(1510, y + 32, a, 11.5, 400, MUTED)
+        s.text(1510, y + 47, b, 11.5, 400, MUTED)
         y += 84
-    s.arrow([(1170, 335), (1200, 335)], None, width=2.6)
+    s.arrow([(1460, 335), (1490, 335)], None, width=2.6)
 
     # bottom: failure paths
-    s.box(40, 600, 1620, 70, "If anything fails the pipeline stops, production keeps serving the previous release.", ["Immutable images + ECS health checks + circuit breaker + 100% healthy floor mean there is never a half-deployed state visible to users; the same artifact that passed staging is the one promoted."], "net", title_size=14, sub_size=12.5)
+    s.box(40, 600, 1880, 70, "If anything fails the pipeline stops, and the environment keeps serving the previous release.", ["Immutable images + ECS health checks + circuit breaker + 5xx / p99 guard alarms + 100% healthy floor: never a half-deployed state visible to users; the digest that passed staging is the one promoted."], "net", title_size=14, sub_size=12.5)
     s.save("pipeline")
 
 

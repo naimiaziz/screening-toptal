@@ -11,7 +11,7 @@
   <marker id="arrO" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
     <path d="M0,0 L10,5 L0,10 z" fill="#E65100"/></marker>
 </defs><rect width="1700" height="1010" fill="#FFFFFF"/><text x="40" y="44" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="26" font-weight="800" fill="#1F2933" text-anchor="start">Conduit on AWS: scalable, secure, continuously delivered</text>
-<text x="40" y="68" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="13.5" font-weight="400" fill="#52606D" text-anchor="start">Three tiers (edge / application / data) in one VPC across 3 Availability Zones. Everything is code: Terraform + one Dockerfile.</text>
+<text x="40" y="68" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="13.5" font-weight="400" fill="#52606D" text-anchor="start">Production shape: three tiers in one VPC across 3 AZs. Staging (live): 2 AZs, one NAT, single-AZ db.t4g.micro, Fargate Spot. Everything is code: OpenTofu + one Dockerfile.</text>
 <rect x="40" y="170" width="150" height="64" rx="10" fill="#FAFAFA" stroke="#90A4AE" stroke-width="1.6"/>
 <text x="115.0" y="192" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="14" font-weight="700" fill="#1F2933" text-anchor="middle">Browser</text>
 <text x="115.0" y="211.0" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="11.5" font-weight="400" fill="#52606D" text-anchor="middle">HTTPS only</text>
@@ -70,7 +70,7 @@
 <text x="1256" y="330" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="13" font-weight="700" fill="#E65100" text-anchor="end">TIER 2 - APPLICATION  (private subnets, no public IPs, no SSH)</text>
 <rect x="630" y="340" width="620" height="160" rx="12" fill="#FFF3E0" stroke="#E65100" stroke-width="1.6"/>
 <text x="940.0" y="362" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="14" font-weight="700" fill="#1F2933" text-anchor="middle"></text>
-<text x="645" y="362" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="12" font-weight="700" fill="#E65100" text-anchor="start">ECS Fargate service: image by digest, 2 to 12 tasks, scales on CPU + requests/target</text>
+<text x="645" y="362" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="12" font-weight="700" fill="#E65100" text-anchor="start">ECS Fargate service (ARM64): image by digest, 3 to 12 tasks, scales on CPU + requests/target</text>
 <rect x="648" y="378" width="182" height="112" rx="10" fill="#FFF3E0" stroke="#E65100" stroke-width="1.6"/>
 <text x="739.0" y="399" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="13" font-weight="700" fill="#1F2933" text-anchor="middle">API task - AZ a</text>
 <text x="739.0" y="417.5" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="11" font-weight="400" fill="#52606D" text-anchor="middle">Node 22 + Express API</text>
@@ -92,7 +92,7 @@
 <rect x="630" y="520" width="250" height="100" rx="10" fill="#FFF3E0" stroke="#E65100" stroke-width="1.6"/>
 <text x="755.0" y="541" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="13" font-weight="700" fill="#1F2933" text-anchor="middle">tools tasks (Fargate)</text>
 <text x="755.0" y="559.5" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="11" font-weight="400" fill="#52606D" text-anchor="middle">one-off migrate; daily pg_dump</text>
-<text x="755.0" y="574.0" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="11" font-weight="400" fill="#52606D" text-anchor="middle">+ weekly restore test via</text>
+<text x="755.0" y="574.0" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="11" font-weight="400" fill="#52606D" text-anchor="middle">+ restore proof 2x/week via</text>
 <text x="755.0" y="588.5" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="11" font-weight="400" fill="#52606D" text-anchor="middle">EventBridge Scheduler</text>
 <rect x="1000" y="520" width="250" height="100" rx="10" fill="#E8F5E9" stroke="#2E7D32" stroke-width="1.6"/>
 <text x="1125.0" y="541" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="13" font-weight="700" fill="#1F2933" text-anchor="middle">Rolling deployment</text>
@@ -157,7 +157,7 @@
 <rect x="1350" y="794" width="300" height="72" rx="10" fill="#E3F2FD" stroke="#1565C0" stroke-width="1.6"/>
 <text x="1500.0" y="815" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="13" font-weight="700" fill="#1F2933" text-anchor="middle">S3 logical dumps (pg_dump)</text>
 <text x="1500.0" y="833.5" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="11" font-weight="400" fill="#52606D" text-anchor="middle">daily Fargate task, SSE-KMS,</text>
-<text x="1500.0" y="848.0" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="11" font-weight="400" fill="#52606D" text-anchor="middle">versioned; weekly restore test</text>
+<text x="1500.0" y="848.0" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="11" font-weight="400" fill="#52606D" text-anchor="middle">versioned; restore proof 2x/week</text>
 <rect x="1350" y="878" width="300" height="56" rx="10" fill="#FFFDE7" stroke="#F9A825" stroke-width="1.6"/>
 <text x="1500.0" y="898.5" font-family="Inter, 'DejaVu Sans', Arial, sans-serif" font-size="12.5" font-weight="700" fill="#1F2933" text-anchor="middle">DR region (optional): vault copy + S3 replica</text>
 <path d="M1240,742 L1350,662" fill="none" stroke="#1565C0" stroke-width="1.8" marker-end="url(#arrB)"/>

@@ -21,8 +21,9 @@ resource "aws_db_parameter_group" "this" {
   description = "Conduit PostgreSQL 16 parameters"
 
   parameter {
-    name  = "rds.force_ssl"
-    value = "1"
+    name         = "rds.force_ssl"
+    value        = "1"
+    apply_method = "pending-reboot" # already the RDS default (source "system"); AWS reports it this way, so "immediate" planned a change forever
   }
   parameter {
     name  = "log_min_duration_statement"
@@ -41,8 +42,9 @@ resource "aws_db_parameter_group" "this" {
     value = "ddl"
   }
   parameter {
-    name  = "track_io_timing"
-    value = "1"
+    name         = "track_io_timing"
+    value        = "1"
+    apply_method = "pending-reboot" # already the RDS default (source "system"); AWS reports it this way, so "immediate" planned a change forever
   }
   parameter {
     name  = "idle_in_transaction_session_timeout"
